@@ -92,6 +92,241 @@ object LegacyReaders {
         return sb.toString().replace("\u000c", "\r\u000c\r").split('\r')
     }
 
+    // ---------------------------------------------------------------- DOC (formatlash bilan)
+
+    class DocRun(
+        val text: String, val bold: Boolean, val italic: Boolean, val underline: Boolean, val strike: Boolean,
+        val halfPt: Int, val color: String?, val highlight: String?, val vert: Int,
+    )
+
+    /** end: '\r' oddiy paragraf, '\u0007' katak oxiri, '\u000c' sahifa uzilishi. */
+    class DocPara(val runs: List<DocRun>, val inTable: Boolean, val rowEnd: Boolean, val istd: Int, val jc: Int, val end: Char)
+
+    private class Props(val fc0: Int, val fc1: Int, val grp: ByteArray?)
+
+    private val ICO = arrayOf(null, "000000", "0000FF", "00FFFF", "00FF00", "FF00FF", "FF0000", "FFFF00", "FFFFFF",
+        "000080", "008080", "008000", "800080", "800000", "808000", "808080", "C0C0C0")
+
+    /** Prl ro'yxatini aylanib chiqadi: (sprm, operand boshlanishi). */
+    private inline fun prls(g: ByteArray, start: Int, visit: (sprm: Int, at: Int) -> Unit) {
+        var p = start
+        while (p + 2 <= g.size) {
+            val sprm = le16(g, p)
+            p += 2
+            val len = when (sprm ushr 13) {
+                0, 1 -> 1
+                2, 4, 5 -> 2
+                3 -> 4
+                7 -> 3
+                else -> when (sprm) {
+                    0xD608, 0xD606 -> if (p + 2 <= g.size) le16(g, p) + 1 else return
+                    else -> if (p < g.size) {
+                        val b = g[p].toInt() and 0xFF
+                        if (sprm == 0xC615 && b == 255) return
+                        b + 1
+                    } else return
+                }
+            }
+            if (p + len > g.size) return
+            visit(sprm, p)
+            p += len
+        }
+    }
+
+    /** PlcfBte* (PAPX yoki CHPX) jadvalidan FKP sahifalaridagi xossalar. */
+    private fun fkpProps(w: ByteArray, table: ByteArray, fc: Int, lcb: Int, papx: Boolean): List<Props> {
+        val out = ArrayList<Props>()
+        if (lcb < 12 || fc < 0 || fc + lcb > table.size) return out
+        val n = (lcb - 4) / 8
+        for (i in 0 until n) {
+            val pn = le32(table, fc + (n + 1) * 4 + i * 4) and 0x3FFFFF
+            val base = pn * 512
+            if (base + 512 > w.size) continue
+            val crun = w[base + 511].toInt() and 0xFF
+            for (r in 0 until crun) {
+                val f0 = le32(w, base + r * 4)
+                val f1 = le32(w, base + (r + 1) * 4)
+                var grp: ByteArray? = null
+                if (papx) {
+                    val bx = w[base + (crun + 1) * 4 + r * 13].toInt() and 0xFF
+                    if (bx != 0) {
+                        val o = base + bx * 2
+                        val cb = w[o].toInt() and 0xFF
+                        val (st, ln) = if (cb == 0) (o + 2) to 2 * (w[o + 1].toInt() and 0xFF) else (o + 1) to (2 * cb - 1)
+                        if (ln > 0 && st + ln <= base + 512) grp = w.copyOfRange(st, st + ln)
+                    }
+                } else {
+                    val b = w[base + (crun + 1) * 4 + r].toInt() and 0xFF
+                    if (b != 0) {
+                        val o = base + b * 2
+                        val cb = w[o].toInt() and 0xFF
+                        if (cb > 0 && o + 1 + cb <= base + 512) grp = w.copyOfRange(o + 1, o + 1 + cb)
+                    }
+                }
+                out += Props(f0, f1, grp)
+            }
+        }
+        out.sortBy { it.fc0 }
+        return out
+    }
+
+    private fun find(list: List<Props>, fc: Int): Props? {
+        var lo = 0
+        var hi = list.size - 1
+        while (lo <= hi) {
+            val m = (lo + hi) ushr 1
+            val p = list[m]
+            when {
+                fc < p.fc0 -> hi = m - 1
+                fc >= p.fc1 -> lo = m + 1
+                else -> return p
+            }
+        }
+        return null
+    }
+
+    /**
+     * Word 97-2003 hujjati: paragraflar, jadval tuzilishi (katak/qator belgilari), qalin/kursiv/tagiga chizish,
+     * shrift o'lchami, rang, tekislash va sarlavha uslublari. Word 95 va undan eskilari uchun null.
+     */
+    fun docRich(cfb: Cfb): List<DocPara>? {
+        val w = cfb.stream("WordDocument") ?: return null
+        if (w.size < 0x200 || le16(w, 0) != 0xA5EC) return null
+        val flags = le16(w, 0x0A)
+        if (flags and 0x0100 != 0) throw EncryptedLegacy()
+        val table = cfb.stream(if (flags and 0x0200 != 0) "1Table" else "0Table") ?: return null
+        val csw = le16(w, 32)
+        val lwStart = 34 + csw * 2 + 2
+        val cslw = le16(w, 34 + csw * 2)
+        val ccpText = le32(w, lwStart + 3 * 4)
+        val fcStart = lwStart + cslw * 4 + 2
+        fun fcl(i: Int) = le32(w, fcStart + i * 8) to le32(w, fcStart + i * 8 + 4)
+        val (fcClx, lcbClx) = fcl(33)
+        if (lcbClx <= 0 || fcClx < 0 || fcClx + lcbClx > table.size || ccpText <= 0) return null
+        // bo'laklar jadvali (piece table)
+        class Piece(val cp0: Int, val cp1: Int, val fc: Int, val compressed: Boolean)
+        val pieces = ArrayList<Piece>()
+        var pos = fcClx
+        val end = fcClx + lcbClx
+        while (pos < end) {
+            val t = table[pos].toInt() and 0xFF
+            if (t == 1) { pos += 3 + le16(table, pos + 1); continue }
+            if (t != 2) return null
+            val lcb = le32(table, pos + 1)
+            val plc = pos + 5
+            val n = (lcb - 4) / 12
+            for (i in 0 until n) {
+                val fcRaw = le32(table, plc + (n + 1) * 4 + i * 8 + 2)
+                val comp = fcRaw and 0x40000000 != 0
+                pieces += Piece(le32(table, plc + i * 4), le32(table, plc + (i + 1) * 4), if (comp) (fcRaw and 0x3FFFFFFF) / 2 else fcRaw, comp)
+            }
+            break
+        }
+        if (pieces.isEmpty()) return null
+        val (fcChpx, lcbChpx) = fcl(12)
+        val (fcPapx, lcbPapx) = fcl(13)
+        val chpx = fkpProps(w, table, fcChpx, lcbChpx, false)
+        val papx = fkpProps(w, table, fcPapx, lcbPapx, true)
+
+        val out = ArrayList<DocPara>()
+        val runs = ArrayList<DocRun>()
+        val cur = StringBuilder()
+        var curKey: Props? = null
+        var runStyle: DocRun? = null
+        val fieldCode = ArrayList<Boolean>()
+
+        fun charStyle(p: Props?): DocRun {
+            var b = false; var i = false; var u = false; var st = false; var hps = 0; var col: String? = null; var hl: String? = null; var vert = 0; var hidden = false
+            p?.grp?.let { g ->
+                prls(g, 0) { sprm, at ->
+                    val v = g[at].toInt() and 0xFF
+                    when (sprm) {
+                        0x0835 -> b = v == 1 || v == 0x81
+                        0x0836 -> i = v == 1 || v == 0x81
+                        0x0837, 0x2A53 -> st = v == 1 || v == 0x81
+                        0x2A3E -> u = v != 0
+                        0x4A43 -> hps = le16(g, at)
+                        0x2A42 -> col = ICO.getOrNull(v)
+                        0x6870 -> if (at + 3 < g.size && (g[at + 3].toInt() and 0xFF) != 0xFF)
+                            col = "%02X%02X%02X".format(g[at].toInt() and 0xFF, g[at + 1].toInt() and 0xFF, g[at + 2].toInt() and 0xFF)
+                        0x2A0C -> hl = ICO.getOrNull(v)
+                        0x2A48 -> vert = v
+                        0x083C -> hidden = v == 1 || v == 0x81
+                    }
+                }
+            }
+            return DocRun(if (hidden) "\u0000" else "", b, i, u, st, hps, if (col == "000000") null else col, if (hl == "FFFFFF") null else hl, vert)
+        }
+
+        fun flushRun() {
+            val st = runStyle
+            if (cur.isNotEmpty() && st != null) runs += DocRun(cur.toString(), st.bold, st.italic, st.underline, st.strike, st.halfPt, st.color, st.highlight, st.vert)
+            cur.setLength(0)
+        }
+
+        fun endPara(fc: Int, endCh: Char) {
+            flushRun()
+            var inTable = false; var ttp = false; var istd = 0; var jc = 0; var itap = 0; var innerTtp = false
+            find(papx, fc)?.grp?.let { g ->
+                if (g.size >= 2) istd = le16(g, 0)
+                prls(g, 2) { sprm, at ->
+                    val v = g[at].toInt() and 0xFF
+                    when (sprm) {
+                        0x2416 -> inTable = v != 0
+                        0x2417 -> ttp = v != 0
+                        0x2461, 0x2403 -> jc = v
+                        0x6649 -> itap = le32(g, at)
+                        0x244C -> innerTtp = v != 0
+                    }
+                }
+            }
+            if (itap > 0) inTable = true
+            if (innerTtp) { runs.clear(); return } // ichki jadval qator belgisi — matnsiz
+            out += DocPara(ArrayList(runs), inTable, ttp && itap <= 1, istd, jc, endCh)
+            runs.clear()
+        }
+
+        for (pc in pieces) {
+            val c0 = pc.cp0.coerceAtLeast(0)
+            val c1 = minOf(pc.cp1, ccpText)
+            if (c1 <= c0) continue
+            for (cp in c0 until c1) {
+                val fc = pc.fc + (cp - pc.cp0) * (if (pc.compressed) 1 else 2)
+                val ch = if (pc.compressed) {
+                    if (fc >= w.size) break
+                    val bt = w[fc].toInt() and 0xFF
+                    if (bt in 0x80..0x9F) String(byteArrayOf(bt.toByte()), charset("windows-1252"))[0] else bt.toChar()
+                } else {
+                    if (fc + 1 >= w.size) break
+                    le16(w, fc).toChar()
+                }
+                when (ch) {
+                    '\u0013' -> { fieldCode += true; continue }
+                    '\u0014' -> { if (fieldCode.isNotEmpty()) fieldCode[fieldCode.size - 1] = false; continue }
+                    '\u0015' -> { fieldCode.removeLastOrNull(); continue }
+                }
+                if (fieldCode.any { it }) continue
+                when (ch) {
+                    '\r' -> { endPara(fc, '\r'); continue }
+                    '\u0007' -> { endPara(fc, '\u0007'); continue }
+                    '\u000c' -> { endPara(fc, '\r'); out += DocPara(emptyList(), false, false, 0, 0, '\u000c'); continue }
+                    '\u0001', '\u0008', '\u0005', '\u0002', '\u001f', '\u0003', '\u0004' -> continue
+                }
+                val p = find(chpx, fc)
+                if (p !== curKey || runStyle == null) {
+                    flushRun()
+                    curKey = p
+                    runStyle = charStyle(p)
+                }
+                if (runStyle?.text == "\u0000") continue // yashirin matn
+                cur.append(when (ch) { '\u001e' -> '-'; '\t' -> '\t'; else -> ch })
+            }
+        }
+        flushRun()
+        if (runs.isNotEmpty()) out += DocPara(ArrayList(runs), false, false, 0, 0, '\r')
+        return out
+    }
+
     // ---------------------------------------------------------------- PPT
 
     class PptSlide(val title: String, val body: List<String>)

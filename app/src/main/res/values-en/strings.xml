@@ -527,4 +527,5 @@
     <string name="pdf_convert_hint">Could not create PDF. Open the file and use ⋮ → “Print / PDF”.</string>
     <string name="err_doc_gone">This file can no longer be opened: it was deleted or the permission from the source app (e.g. Telegram) expired. Open it again from the source app — it will then be kept in app storage and always open from here.</string>
     <string name="saved_local_copy">Saved (source file is read-only — changes kept in the in-app copy)</string>
+    <string name="edit_copy_made">This format is view-only — an editable copy was created: %s</string>
 </resources>

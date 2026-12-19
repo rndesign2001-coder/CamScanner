@@ -214,6 +214,7 @@ fun DocumentScreen(
     startEditing: Boolean = false,
     onPdfPages: (Uri) -> Unit = {},
     onPdfAnnotate: (Uri) -> Unit = {},
+    onEditCopy: (Uri) -> Unit = {},
 ) {
     val context = LocalContext.current
     val app = App.instance
@@ -279,6 +280,7 @@ fun DocumentScreen(
     val needCellMsg = stringResource(R.string.need_cell)
     val copiedMsg = stringResource(R.string.copied)
     val convertFailed = stringResource(R.string.convert_failed)
+    val editCopyMsg = stringResource(R.string.edit_copy_made)
     val printFallbackMsg = stringResource(R.string.print_fallback)
     val lastSheetMsg = stringResource(R.string.last_sheet)
     val copiedFmt = stringResource(R.string.copied_n)
@@ -581,6 +583,39 @@ fun DocumentScreen(
         }
     }
 
+    /** Faqat ko'rish formatlari (DOC, RTF, ODT, XLS, ODS, CSV...) uchun tahrirlanadigan nusxa turi. */
+    val editTarget = when {
+        office || kind == Fmt.TXT -> null
+        OfficeConvert.docxSources(kind) -> "docx"
+        OfficeConvert.xlsxSources(kind) -> "xlsx"
+        else -> null
+    }
+
+    /** DOCX/XLSX nusxa yaratib, uni tahrirlash rejimida ochadi (asl fayl o'zgarmaydi). */
+    fun editCopy() {
+        val target = editTarget ?: return
+        scope.launch {
+            busy = true
+            try {
+                val b = readOriginal()
+                val ex = app.exporter
+                val out = ex.uniqueFile(ex.safeName(base), target)
+                val ok = if (target == "docx") OfficeConvert.toDocx(context, b, kind, base, out) else OfficeConvert.toXlsx(b, kind, out)
+                if (ok && out.length() > 0) {
+                    ex.refreshFiles()
+                    toast(context, editCopyMsg.format(out.name))
+                    onEditCopy(Uri.fromFile(out))
+                } else {
+                    out.delete(); toast(context, convertFailed)
+                }
+            } catch (e: Throwable) {
+                toast(context, convertFailed + ": " + (e.message ?: e.javaClass.simpleName))
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     fun insertImage(u: Uri) {
         scope.launch {
             val r = withContext(Dispatchers.Default) { prepareImage(context, u) } ?: return@launch
@@ -765,10 +800,13 @@ fun DocumentScreen(
                                 editing = true
                                 web.eval("QO.edit(true)")
                             }) { Icon(Icons.Rounded.Edit, stringResource(R.string.edit)) }
+                            else if (editTarget != null) IconButton(onClick = { editCopy() }) { Icon(Icons.Rounded.Edit, stringResource(R.string.edit)) }
                         }
                         kind == Fmt.TXT -> IconButton(onClick = { saveTxt() }, enabled = dirty) { Icon(Icons.Rounded.Save, null) }
-                        htmlFile != null ->
+                        htmlFile != null -> {
                             IconButton(onClick = { searching = !searching; if (!searching) web.clearFind() }) { Icon(Icons.Rounded.Search, null) }
+                            if (editTarget != null) IconButton(onClick = { editCopy() }) { Icon(Icons.Rounded.Edit, stringResource(R.string.edit)) }
+                        }
                     }
                     if (kind != Fmt.PDF && kind != Fmt.UNKNOWN && !editing) Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more)) }

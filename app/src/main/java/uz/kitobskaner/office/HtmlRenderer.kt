@@ -1993,30 +1993,100 @@ body:not(.mobile) .pb{border:none;margin:0}
     // ---------------------------------------------------------------- eski binar formatlar
 
     fun legacyDoc(bytes: ByteArray, title: String): String {
-        val paras = try { LegacyReaders.docParagraphs(Cfb(bytes)) } catch (e: LegacyReaders.EncryptedLegacy) { throw EncryptedException() }
+        val cfb = Cfb(bytes)
+        val rich = try { LegacyReaders.docRich(cfb) } catch (e: LegacyReaders.EncryptedLegacy) { throw EncryptedException() } catch (_: Exception) { null }
+        if (rich != null && rich.any { p -> p.runs.any { it.text.isNotBlank() } }) return flowPage(title, richDocHtml(rich))
+        val paras = try { LegacyReaders.docParagraphs(cfb) } catch (e: LegacyReaders.EncryptedLegacy) { throw EncryptedException() }
         val sb = StringBuilder()
-        var table: StringBuilder? = null
-        fun close() { table?.let { sb.append(it).append("</table>") }; table = null }
-        for (raw in paras) {
-            if (raw == "\u000c") { close(); sb.append("<div class=\"pb\" data-brk=\"after\"></div>"); continue }
-            if (raw.contains('\u0007')) {
-                val t = table ?: StringBuilder("<table class=\"t\">").also { table = it }
-                // katak oxiri — \u0007, qator oxiri — qo'shimcha \u0007
-                for (rowText in raw.split("\u0007\u0007")) {
-                    val cells = rowText.split('\u0007').dropLastWhile { it.isEmpty() }
-                    if (cells.isEmpty()) continue
-                    t.append("<tr>")
-                    cells.forEach { t.append("<td>").append(esc(it).replace("\u000b", "<br>")).append("</td>") }
-                    t.append("</tr>")
-                }
-                continue
-            }
-            close()
+        fun para(raw: String) {
             val txt = raw.replace('\u000b', '\n').replace('\t', ' ')
             sb.append(if (txt.isBlank()) "<p><br></p>" else "<p>${esc(txt).replace("\n", "<br>")}</p>")
         }
-        close()
+        var i = 0
+        while (i < paras.size) {
+            val raw = paras[i]
+            if (raw == "\u000c") { sb.append("<div class=\"pb\" data-brk=\"after\"></div>"); i++; continue }
+            if (!raw.contains('\u0007')) { para(raw); i++; continue }
+            // Jadval: Word'da qatorlar orasida paragraf belgisi yo'q, katak ichidagi paragraflar esa \r bilan
+            // ajraladi — shuning uchun jadvalga tegishli bo'laklar birlashtiriladi
+            val joined = StringBuilder(raw)
+            i++
+            while (i < paras.size && paras[i] != "\u000c" && paras[i].contains('\u0007')) {
+                if (!joined.endsWith("\u0007")) joined.append('\u000b')
+                joined.append(paras[i]); i++
+            }
+            val cut = joined.lastIndexOf("\u0007") + 1
+            val tablePart = joined.substring(0, cut)
+            val trailing = joined.substring(cut)
+            val t = StringBuilder("<table class=\"t\">")
+            for (rowText in tablePart.split("\u0007\u0007")) {
+                val cells = rowText.split('\u0007').dropLastWhile { it.isEmpty() }
+                if (cells.isEmpty()) continue
+                t.append("<tr>")
+                cells.forEach { c -> t.append("<td>").append(esc(c.trim('\u000b')).replace("\u000b", "<br>").ifEmpty { "<br>" }).append("</td>") }
+                t.append("</tr>")
+            }
+            sb.append(t).append("</table>")
+            // qator oxiridan keyingi matn — jadvaldan keyingi oddiy paragraf
+            if (trailing.isNotEmpty()) para(trailing)
+        }
         return flowPage(title, sb.toString())
+    }
+
+    /** Formatlangan DOC paragraflaridan HTML: sarlavhalar, tekislash, jadvallar (bo'sh kataklar ham). */
+    private fun richDocHtml(paras: List<LegacyReaders.DocPara>): String {
+        val sb = StringBuilder()
+        var rows: StringBuilder? = null
+        val cells = ArrayList<String>()
+        val cell = StringBuilder()
+        fun runsHtml(p: LegacyReaders.DocPara): String {
+            val h = StringBuilder()
+            for (r in p.runs) {
+                val st = StringBuilder()
+                if (r.bold) st.append("font-weight:bold;")
+                if (r.italic) st.append("font-style:italic;")
+                if (r.underline || r.strike) st.append("text-decoration:").append(listOfNotNull(if (r.underline) "underline" else null, if (r.strike) "line-through" else null).joinToString(" ")).append(';')
+                if (r.halfPt in 2..400) st.append("font-size:").append(fmt(r.halfPt / 2f)).append("pt;")
+                r.color?.let { st.append("color:#").append(it).append(';') }
+                r.highlight?.let { st.append("background:#").append(it).append(';') }
+                if (r.vert == 1) st.append("vertical-align:super;font-size:smaller;") else if (r.vert == 2) st.append("vertical-align:sub;font-size:smaller;")
+                val t = esc(r.text).replace("\u000b", "<br>").replace("\t", "&emsp;")
+                if (st.isEmpty()) h.append(t) else h.append("<span style=\"").append(st).append("\">").append(t).append("</span>")
+            }
+            return h.toString()
+        }
+        fun paraHtml(p: LegacyReaders.DocPara, inCell: Boolean): String {
+            val inner = runsHtml(p).ifEmpty { "<br>" }
+            val tag = if (!inCell && p.istd in 1..3) "h${p.istd}" else "p"
+            val align = when (p.jc) { 1 -> "center"; 2 -> "right"; 3, 4, 5 -> "justify"; else -> null }
+            return "<$tag" + (if (align != null) " style=\"text-align:$align\"" else "") + ">" + inner + "</$tag>"
+        }
+        fun closeTable() {
+            if (cell.isNotEmpty()) { cells += cell.toString(); cell.setLength(0) }
+            val r = rows ?: return
+            if (cells.isNotEmpty()) { r.append("<tr>"); cells.forEach { r.append("<td>").append(it).append("</td>") }; r.append("</tr>"); cells.clear() }
+            sb.append("<table class=\"t\">").append(r).append("</table>")
+            rows = null
+        }
+        for (p in paras) {
+            if (p.end == '\u000c') { closeTable(); sb.append("<div class=\"pb\" data-brk=\"after\"></div>"); continue }
+            if (p.inTable) {
+                val r = rows ?: StringBuilder().also { rows = it }
+                if (p.rowEnd) {
+                    if (cell.isNotEmpty()) { cells += cell.toString(); cell.setLength(0) }
+                    r.append("<tr>"); cells.forEach { r.append("<td>").append(it).append("</td>") }; r.append("</tr>")
+                    cells.clear()
+                    continue
+                }
+                cell.append(paraHtml(p, true))
+                if (p.end == '\u0007') { cells += cell.toString(); cell.setLength(0) }
+                continue
+            }
+            closeTable()
+            sb.append(paraHtml(p, false))
+        }
+        closeTable()
+        return sb.toString()
     }
 
     fun legacyXls(bytes: ByteArray, title: String): String {

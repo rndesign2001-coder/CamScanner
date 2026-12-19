@@ -131,6 +131,15 @@ table.x th{position:static!important}
     // ---------------------------------------------------------------- → DOCX
 
     suspend fun toDocx(context: Context, bytes: ByteArray, fmt: Fmt, title: String, out: File): Boolean = withContext(Dispatchers.Default) {
+        if (fmt != Fmt.TXT) {
+            // to'liq tuzilma: jadvallar, formatlash, ro'yxatlar va rasmlar saqlanadi
+            val docx = try { docxBytes(bytes, fmt, title) } catch (_: Throwable) { null }
+            if (docx != null) {
+                out.parentFile?.mkdirs()
+                out.writeBytes(docx)
+                return@withContext true
+            }
+        }
         val blocks = if (fmt == Fmt.TXT) {
             HtmlRenderer.decodeText(bytes).split('\n').map { TextBlock(BlockType.PARAGRAPH, listOf(TextSpan(it.trimEnd('\r'))), Align.LEFT) }
         } else {
@@ -141,6 +150,19 @@ table.x th{position:static!important}
         out.parentFile?.mkdirs()
         out.outputStream().buffered().use { DocxWriter.write(title, blocks, File(context.cacheDir, "none"), it, withTitle = false) }
         true
+    }
+
+    /** Hujjatni HtmlRenderer orqali HTML'ga, so'ng HtmlDocx bilan DOCX'ga aylantiradi (rasmlar bilan). */
+    fun docxBytes(bytes: ByteArray, fmt: Fmt, title: String): ByteArray? {
+        val images = HashMap<String, ByteArray>()
+        var total = 0L
+        val html = HtmlRenderer { b, name ->
+            val low = name.lowercase()
+            if (low.endsWith(".emf") || low.endsWith(".wmf") || low.endsWith(".tif") || low.endsWith(".tiff") || low.endsWith(".svg")) null
+            else if (total + b.size > 60L * 1024 * 1024) null
+            else { total += b.size; "qoimg:${images.size + 1}".also { images[it] = b } }
+        }.render(fmt, bytes, title) ?: return null
+        return HtmlDocx.convert(html, images)
     }
 
     private val blockRe = Regex("(?is)<(h[1-6]|p)\\b([^>]*)>(.*?)</\\1>")

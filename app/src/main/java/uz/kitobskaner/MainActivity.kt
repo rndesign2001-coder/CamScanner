@@ -308,6 +308,7 @@ class MainActivity : ComponentActivity() {
                             startEditing = it.arguments?.getString("edit") == "1",
                             onPdfPages = { u -> nav.navigate("pdfpages?uri=" + Routes.enc(u.toString())) },
                             onPdfAnnotate = { u -> nav.navigate("pdfannot?uri=" + Routes.enc(u.toString())) },
+                            onEditCopy = { c -> nav.popBackStack(); nav.navigate(Routes.doc(c, edit = true)) },
                         )
                     }
                     composable("settings") {
