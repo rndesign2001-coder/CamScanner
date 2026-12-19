@@ -88,6 +88,7 @@ import androidx.compose.material.icons.rounded.TextDecrease
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.TextIncrease
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -227,6 +228,7 @@ fun DocumentScreen(
     val ext = name.substringAfterLast('.', "txt").lowercase()
     var loading by remember { mutableStateOf(kind != Fmt.PDF) }
     var error by remember { mutableStateOf<String?>(null) }
+    var gone by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var moveMode by remember { mutableStateOf(false) }
@@ -262,6 +264,8 @@ fun DocumentScreen(
     var pageText by remember { mutableStateOf<String?>(null) }
     val web = remember { WebController() }
     val errOpen = stringResource(R.string.err_open_doc)
+    val errGone = stringResource(R.string.err_doc_gone)
+    val savedLocal = stringResource(R.string.saved_local_copy)
     val errEnc = stringResource(R.string.err_encrypted)
     val errLarge = stringResource(R.string.err_too_large)
     val savedMsg = stringResource(R.string.saved_ok)
@@ -300,7 +304,7 @@ fun DocumentScreen(
 
     LaunchedEffect(uri) {
         if (kind == Fmt.PDF) {
-            withContext(Dispatchers.IO) { app.recents.opened(uri, name, uz.kitobskaner.pdf.PdfTools.size(context, uri)) }
+            withContext(Dispatchers.IO) { app.recents.opened(uri, name, uz.kitobskaner.pdf.PdfTools.size(context, uri), ext = "pdf") }
             return@LaunchedEffect
         }
         try {
@@ -310,12 +314,16 @@ fun DocumentScreen(
             } ?: throw IllegalStateException("open")
             if (FormatSniffer.detect(head, name, null) == Fmt.PDF) {
                 kind = Fmt.PDF; loading = false
-                app.recents.opened(uri, name, uz.kitobskaner.pdf.PdfTools.size(context, uri))
+                withContext(Dispatchers.IO) { app.recents.opened(uri, name, uz.kitobskaner.pdf.PdfTools.size(context, uri), ext = "pdf") }
                 return@LaunchedEffect
             }
             val bytes = readOriginal()
             kind = withContext(Dispatchers.Default) { FormatSniffer.detect(bytes, name, context.contentResolver.getType(uri)) }
-            if (kind == Fmt.PDF) { loading = false; return@LaunchedEffect }
+            if (kind == Fmt.PDF) {
+                loading = false
+                withContext(Dispatchers.IO) { app.recents.opened(uri, name, bytes.size.toLong(), bytes, "pdf") }
+                return@LaunchedEffect
+            }
             if (kind.editable) {
                 work = bytes
                 origHash = withContext(Dispatchers.Default) { Recovery.hash(bytes) }
@@ -324,13 +332,18 @@ fun DocumentScreen(
             }
             if (kind == Fmt.TXT || kind == Fmt.CSV) text = HtmlRenderer.decodeText(bytes)
             if (kind != Fmt.UNKNOWN && kind != Fmt.TXT) render(bytes)
-            app.recents.opened(uri, name, bytes.size.toLong())
+            val k = kind
+            withContext(Dispatchers.IO) {
+                app.recents.opened(uri, name, bytes.size.toLong(), bytes, when (k) { Fmt.UNKNOWN, Fmt.ENCRYPTED -> null; Fmt.IMAGE -> "jpg"; else -> k.name.lowercase() })
+            }
         } catch (e: HtmlRenderer.EncryptedException) {
             error = errEnc
         } catch (e: TooLargeException) {
             error = errLarge
         } catch (e: Throwable) {
-            error = errOpen
+            // fayl o'chirilgan yoki manba ilova bergan vaqtinchalik ruxsat tugagan
+            gone = withContext(Dispatchers.IO) { !app.recents.readable(uri) }
+            error = if (gone) errGone else errOpen
         }
         loading = false
     }
@@ -406,7 +419,10 @@ fun DocumentScreen(
                         false
                     }
                 }
-                val msg = if (wrote) savedOriginal else {
+                // manba faqat o'qish uchun bo'lsa (Telegram va h.k.) — ilova ichidagi nusxaga yoziladi
+                val local = if (!wrote && original && !conflict) withContext(Dispatchers.IO) { app.recents.localCopyOf(uri) } else null
+                if (wrote || local != null) withContext(Dispatchers.IO) { app.recents.syncCopy(uri, bytes) }
+                val msg = if (wrote) savedOriginal else if (local != null) savedLocal else {
                     val f = withContext(Dispatchers.IO) { app.exporter.uniqueFile(app.exporter.safeName(base), ext).also { it.writeBytes(bytes) } }
                     app.exporter.refreshFiles()
                     when {
@@ -415,7 +431,7 @@ fun DocumentScreen(
                         else -> "$savedMsg: ${f.name}"
                     }
                 }
-                if (wrote) origHash = withContext(Dispatchers.Default) { Recovery.hash(bytes) }
+                if (wrote || local != null) origHash = withContext(Dispatchers.Default) { Recovery.hash(bytes) }
                 setWork(bytes, false)
                 domDirty = false
                 withContext(Dispatchers.IO) { Recovery.clear(context, uri) }
@@ -808,7 +824,13 @@ fun DocumentScreen(
                 .padding(pad)
         ) {
             when {
-                error != null -> Text(error!!, Modifier.align(Alignment.Center).padding(24.dp), textAlign = TextAlign.Center)
+                error != null -> Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(error!!, textAlign = TextAlign.Center)
+                    if (gone) {
+                        Spacer(Modifier.height(16.dp))
+                        Button(onClick = { app.recents.remove(uri.toString()); onBack() }) { Text(stringResource(R.string.remove_from_list)) }
+                    }
+                }
                 loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 kind == Fmt.PDF -> Column(Modifier.fillMaxSize()) {
                     if (searching) {

@@ -17,7 +17,19 @@ object Recovery {
 
     fun hash(b: ByteArray): String = MessageDigest.getInstance("SHA-1").digest(b).joinToString("") { "%02x".format(it) }
 
+    /** Vaqtinchalik ruxsatli manba uchun ilova ichidagi nusxa URI si (ro'yxatdan shu nusxa ochiladi). */
+    private fun alias(uri: Uri): Uri? = try {
+        uz.kitobskaner.App.instance.recents.localCopyOf(uri)?.let { Uri.fromFile(it) }
+    } catch (_: Throwable) {
+        null
+    }
+
     fun save(c: Context, uri: Uri, bytes: ByteArray) {
+        write(c, uri, bytes)
+        alias(uri)?.let { write(c, it, bytes) }
+    }
+
+    private fun write(c: Context, uri: Uri, bytes: ByteArray) {
         val d = dir(c)
         val k = key(uri)
         val tmp = File(d, "$k.tmp")
@@ -39,7 +51,9 @@ object Recovery {
 
     fun clear(c: Context, uri: Uri) {
         val d = dir(c)
-        val k = key(uri)
-        listOf("bin", "time", "tmp").forEach { File(d, "$k.$it").delete() }
+        (listOf(uri) + listOfNotNull(alias(uri))).forEach { u ->
+            val k = key(u)
+            listOf("bin", "time", "tmp").forEach { File(d, "$k.$it").delete() }
+        }
     }
 }

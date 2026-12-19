@@ -526,4 +526,6 @@
     <string name="op_failed">Amal bajarilmadi</string>
     <string name="print_fallback">To‘g‘ridan-to‘g‘ri PDF yozib bo‘lmadi — chop etish oynasida “PDF sifatida saqlash”ni tanlang</string>
     <string name="pdf_convert_hint">PDF yaratib bo‘lmadi. Faylni oching va ⋮ → “Chop etish / PDF” orqali saqlang.</string>
+    <string name="err_doc_gone">Bu faylni endi ochib bo\'lmaydi: u o\'chirilgan yoki uni yuborgan ilova (masalan Telegram) bergan ruxsat tugagan. Faylni manba ilovadan qaytadan oching — shundan so\'ng u ilova xotirasida saqlanadi va bu yerdan doim ochiladi.</string>
+    <string name="saved_local_copy">Saqlandi (manba fayl faqat o\'qish uchun — o\'zgarishlar ilova ichidagi nusxada)</string>
 </resources>
