@@ -35,6 +35,32 @@ import kotlin.math.roundToLong
  */
 object OfficeEditor {
 
+    /** Excel 2010+ funksiyalari faylda "_xlfn." prefiksi bilan saqlanadi (aks holda Excel #NAME? ko'rsatadi). */
+    private val XLFN = setOf("IFNA", "XLOOKUP", "XMATCH", "MAXIFS", "MINIFS", "TEXTJOIN", "CONCAT", "IFS", "SWITCH", "DAYS", "XOR",
+        "CEILING.MATH", "FLOOR.MATH", "RANK.EQ", "RANK.AVG", "STDEV.S", "STDEV.P", "VAR.S", "VAR.P", "ISOWEEKNUM", "UNIQUE", "SORT", "FILTER", "SEQUENCE")
+
+    fun xlfn(f: String): String {
+        val sb = StringBuilder()
+        var i = 0
+        while (i < f.length) {
+            val ch = f[i]
+            if (ch == '"') { val e = f.indexOf('"', i + 1).let { if (it < 0) f.length - 1 else it }; sb.append(f, i, e + 1); i = e + 1; continue }
+            if (ch.isLetter() || ch == '_') {
+                var j = i
+                while (j < f.length && (f[j].isLetterOrDigit() || f[j] == '.' || f[j] == '_')) j++
+                val w = f.substring(i, j)
+                val prev = if (i > 0) f[i - 1] else ' '
+                val call = j < f.length && f[j] == '('
+                if (call && w.uppercase() in XLFN && prev != '.') sb.append("_xlfn.")
+                sb.append(if (call && !w.startsWith("_")) w.uppercase() else w)
+                i = j
+                continue
+            }
+            sb.append(ch); i++
+        }
+        return sb.toString()
+    }
+
     // ---------------------------------------------------------------- paket
 
     private class Pkg(val files: LinkedHashMap<String, ByteArray>, val images: Map<String, ByteArray> = emptyMap()) {
@@ -1469,7 +1495,7 @@ object OfficeEditor {
                 o.str("f") != null -> {
                     c.kids().filter { it.tagName == "f" || it.tagName == "v" || it.tagName == "is" }.forEach { c.removeChild(it) }
                     touchedFormula = true
-                    put(d.createElement("f").also { it.textContent = o.str("f") })
+                    put(d.createElement("f").also { it.textContent = xlfn(o.str("f")!!) })
                     putValue(o.str("vt"))
                 }
                 else -> {

@@ -879,6 +879,7 @@ body.mobile .sheet{background:transparent;box-shadow:none}
     private class XCell(
         val text: String, val css: String, val numeric: Boolean, val wrap: Boolean, val bordered: Boolean,
         val f: String? = null, val sharedF: Boolean = false, val raw: String? = null, val nfmt: String? = null,
+        val arrayF: Boolean = false, val bool: Boolean = false,
     )
 
     private fun xlsxSheet(
@@ -915,9 +916,10 @@ body.mobile .sheet{background:transparent;box-shadow:none}
                     var v = ""
                     var fText: String? = null
                     var fShared = false
+                    var fArray = false
                     p.children({ n ->
                         when (n) {
-                            "f" -> { if (p.a("t") == "shared") fShared = true; var ft = ""; p.children({ p.skipTag() }, { ft += it }); if (ft.isNotEmpty()) fText = ft }
+                            "f" -> { if (p.a("t") == "shared") fShared = true; if (p.a("t") == "array") fArray = true; var ft = ""; p.children({ p.skipTag() }, { ft += it }); if (ft.isNotEmpty()) fText = ft }
                             "v" -> p.children({ p.skipTag() }, { v += it })
                             "is" -> p.children({ m ->
                                 when (m) {
@@ -959,7 +961,7 @@ body.mobile .sheet{background:transparent;box-shadow:none}
                     val code = if (numeric) fmtCode(xf?.numFmt ?: 0, customFmt).takeIf { it != "General" } else null
                     cells[rowIdx.toLong() * 1000 + col] = XCell(
                         text, css.toString(), numeric, xf?.wrap == true, xf?.let { borders.getOrNull(it.border) } == true,
-                        fText, fShared && fText == null, if (numeric || t == "b") v else null, code,
+                        fText, fShared && fText == null, if (numeric || t == "b") v else null, code, fArray, t == "b",
                     )
                     if (text.isNotEmpty() || css.isNotEmpty()) { if (rowIdx > maxR) maxR = rowIdx; if (col > maxC) maxC = col }
                 }
@@ -980,6 +982,8 @@ body.mobile .sheet{background:transparent;box-shadow:none}
         }
         if (maxR < 0) { maxR = 19; maxC = maxOf(maxC, 7) }
         // tahrirlash uchun Excel'dagidek bo'sh qator va ustunlar
+        // juda katta varaqlar kesiladi — formula hisoblagichi kesilgan kataklarni bo'sh deb hisoblamasligi uchun belgilanadi
+        val truncated = maxR + 30 > 5030 || maxC + 6 > 156
         maxR = minOf(maxR + 30, 5030)
         maxC = minOf(maxC + 6, 156)
         val covered = HashSet<Long>()
@@ -989,7 +993,7 @@ body.mobile .sheet{background:transparent;box-shadow:none}
             spanAt[m[0].toLong() * 1000 + m[1]] = intArrayOf(m[2] - m[0] + 1, m[3] - m[1] + 1)
             for (r in m[0]..minOf(m[2], maxR)) for (c in m[1]..minOf(m[3], maxC)) if (r != m[0] || c != m[1]) covered += r.toLong() * 1000 + c
         }
-        val sb = StringBuilder("<table class=\"x\"><colgroup><col style=\"width:38px\">")
+        val sb = StringBuilder("<table class=\"x\"" + (if (truncated) " data-si=\"$si\" data-mr=\"$maxR\" data-mc=\"$maxC\"" else "") + (if (date1904) " data-d1904=\"1\"" else "") + "><colgroup><col style=\"width:38px\">")
         for (c in 0..maxC) {
             val w = colW[c] ?: 8.43f
             sb.append("<col style=\"width:${(w * 7 + 5).roundToInt()}px\">")
@@ -1013,8 +1017,10 @@ body.mobile .sheet{background:transparent;box-shadow:none}
                 val cls = listOfNotNull(if (cell?.wrap == true) "w" else null, if (cell?.bordered == true) "b" else null)
                 if (cls.isNotEmpty()) attrs.append(" class=\"${cls.joinToString(" ")}\"")
                 if (cell != null && cell.css.isNotEmpty()) attrs.append(" style=\"${cell.css}\"")
-                cell?.f?.let { attrs.append(" data-f=\"${esc(it)}\"") }
+                cell?.f?.let { attrs.append(" data-f=\"${esc(it.replace("_xlfn._xlws.", "").replace("_xlfn.", ""))}\"") }
                 if (cell?.sharedF == true) attrs.append(" data-sf=\"1\"")
+                if (cell?.arrayF == true) attrs.append(" data-fa=\"1\"")
+                if (cell?.bool == true) attrs.append(" data-t=\"b\"")
                 cell?.raw?.let { attrs.append(" data-v=\"${esc(it)}\"") }
                 cell?.nfmt?.let { attrs.append(" data-nfmt=\"${esc(it)}\"") }
                 sb.append("<td data-c=\"$si|${colName(c)}${r + 1}\"$attrs>${cell?.let { esc(it.text) } ?: ""}</td>")
