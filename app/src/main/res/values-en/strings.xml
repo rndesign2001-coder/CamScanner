@@ -528,4 +528,15 @@
     <string name="err_doc_gone">This file can no longer be opened: it was deleted or the permission from the source app (e.g. Telegram) expired. Open it again from the source app — it will then be kept in app storage and always open from here.</string>
     <string name="saved_local_copy">Saved (source file is read-only — changes kept in the in-app copy)</string>
     <string name="edit_copy_made">This format is view-only — an editable copy was created: %s</string>
+    <string name="fill_down">Fill down</string>
+    <string name="fill_right">Fill right</string>
+    <string name="table_edit">Edit table</string>
+    <string name="tbl_row_above">Insert row above</string>
+    <string name="tbl_row_below">Insert row below</string>
+    <string name="tbl_col_left">Insert column left</string>
+    <string name="tbl_col_right">Insert column right</string>
+    <string name="tbl_del_row">Delete row</string>
+    <string name="tbl_del_col">Delete column</string>
+    <string name="tbl_delete">Delete table</string>
+    <string name="need_table_cursor">Tap a table cell first</string>
 </resources>

@@ -100,6 +100,9 @@ function after(pt){var bs=blocks();for(var i=0;i<bs.length;i++){bs[i].setAttribu
 function topBlock(n){var el=n&&(n.nodeType==1?n:n.parentElement);while(el&&el.parentElement&&!el.parentElement.classList.contains('page'))el=el.parentElement;
  return el&&el.parentElement?el:null}
 var nt=0;
+function tblInfo(){var s=getSelection();if(!s.rangeCount)return '';var n=s.anchorNode;n=n&&n.nodeType==3?n.parentNode:n;var td=n&&n.closest?n.closest('td'):null;if(!td)return '';
+ var tr=td.parentElement,tb=td.closest('table[data-tbl]');if(!tb||!tr||!tr.getAttribute('data-tr'))return '';var col=0;for(var c=tr.firstElementChild;c&&c!==td;c=c.nextElementSibling)col+=c.colSpan||1;
+ return JSON.stringify({tbl:tb.getAttribute('data-tbl'),tr:tr.getAttribute('data-tr'),col:col})}
 function insTable(r,c){var s=getSelection();if(!s.rangeCount)return false;var b=topBlock(s.anchorNode);if(!b||!inEdit(b))return false;snapshot();
  var anc=b.hasAttribute('data-p')?b:null;if(!anc){var q=b.querySelectorAll('[data-p]');anc=q.length?q[q.length-1]:null}
  if(!anc){var prev=b;while(prev&&!anc){prev=prev.previousElementSibling;if(prev)anc=prev.hasAttribute('data-p')?prev:prev.querySelector('[data-p]')}}
@@ -237,6 +240,6 @@ if(document.readyState=='complete')init();else window.addEventListener('load',in
 window.addEventListener('resize',function(){fitDoc()});
 document.addEventListener('input',function(){if(K=='docx'&&view!='mobile'){fitDoc();if(editing)reflowSoon()}});
 return{edit:edit,layout:layout,collect:function(){return JSON.stringify(collect())},changed:changed,cmd:cmd,size:size,del:del,addBox:addBox,cur:cur,view:setView,addPic:addPic,addShape:addShape,
- list:list,indent:indent,addPage:addPage,reflow:reflow,spacing:spacing,after:after,insTable:insTable,insImg:insImg,insPB:insPB,replaceAll:replaceAll,stats:stats,font:font,sizeTo:sizeTo}
+ list:list,indent:indent,addPage:addPage,reflow:reflow,spacing:spacing,after:after,insTable:insTable,tblInfo:tblInfo,insImg:insImg,insPB:insPB,replaceAll:replaceAll,stats:stats,font:font,sizeTo:sizeTo}
 })();
 """

@@ -528,4 +528,15 @@
     <string name="err_doc_gone">Этот файл больше нельзя открыть: он удалён или истекло разрешение приложения-источника (например, Telegram). Откройте файл заново из источника — после этого он сохранится в памяти приложения и будет всегда открываться отсюда.</string>
     <string name="saved_local_copy">Сохранено (исходный файл только для чтения — изменения в копии внутри приложения)</string>
     <string name="edit_copy_made">Этот формат только для просмотра — для редактирования создана копия: %s</string>
+    <string name="fill_down">Заполнить вниз</string>
+    <string name="fill_right">Заполнить вправо</string>
+    <string name="table_edit">Изменить таблицу</string>
+    <string name="tbl_row_above">Вставить строку выше</string>
+    <string name="tbl_row_below">Вставить строку ниже</string>
+    <string name="tbl_col_left">Вставить столбец слева</string>
+    <string name="tbl_col_right">Вставить столбец справа</string>
+    <string name="tbl_del_row">Удалить строку</string>
+    <string name="tbl_del_col">Удалить столбец</string>
+    <string name="tbl_delete">Удалить таблицу</string>
+    <string name="need_table_cursor">Сначала нажмите на ячейку таблицы</string>
 </resources>

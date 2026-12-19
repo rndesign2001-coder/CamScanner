@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.rounded.FormatAlignRight
 import androidx.compose.material.icons.automirrored.rounded.Redo
@@ -276,6 +277,7 @@ fun DocumentScreen(
     val newText = stringResource(R.string.new_text)
     val conflictMsg = stringResource(R.string.conflict_saved)
     val needCursorMsg = stringResource(R.string.need_cursor)
+    val needTableMsg = stringResource(R.string.need_table_cursor)
     val replacedFmt = stringResource(R.string.replaced_n)
     val needCellMsg = stringResource(R.string.need_cell)
     val copiedMsg = stringResource(R.string.copied)
@@ -461,6 +463,33 @@ fun DocumentScreen(
                 if (!dup && nb === b) toast(context, lastSlideMsg)
                 setWork(nb, unsaved || nb !== before)
                 pendingSlide = if (dup) cur + 1 else maxOf(0, cur - 1)
+                render(nb)
+            } catch (e: Throwable) {
+                toast(context, e.message ?: e.javaClass.simpleName)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    /** Mavjud Word jadvalida qator/ustun qo'shish yoki o'chirish (kursor turgan katak bo'yicha). */
+    fun tableOp(op: String) {
+        scope.launch {
+            busy = true
+            try {
+                val w = work ?: return@launch
+                val info = jsString(web.call("QO.tblInfo()"))
+                if (info.isNullOrEmpty()) { toast(context, needTableMsg); return@launch }
+                val json = jsString(web.call("QO.collect()")) ?: "{}"
+                val root = Json.parseToJsonElement(json) as? kotlinx.serialization.json.JsonObject ?: return@launch
+                val op2 = kotlinx.serialization.json.buildJsonObject {
+                    (Json.parseToJsonElement(info) as kotlinx.serialization.json.JsonObject).forEach { (k, v) -> put(k, v) }
+                    put("op", JsonPrimitive(op))
+                }
+                val merged = kotlinx.serialization.json.JsonObject(root + ("tblop" to op2)).toString()
+                val imgs = HashMap(newImages)
+                val nb = withContext(Dispatchers.Default) { OfficeEditor.apply(w, kindStr, merged, imgs) }
+                setWork(nb, true)
                 render(nb)
             } catch (e: Throwable) {
                 toast(context, e.message ?: e.javaClass.simpleName)
@@ -931,6 +960,7 @@ fun DocumentScreen(
                             }
                         },
                         onSlide = { op, arg -> pptOp(op, arg) },
+                        onTable = { op -> tableOp(op) },
                     )
                 }
                 kind == Fmt.TXT -> OutlinedTextField(
@@ -1156,6 +1186,7 @@ private fun EditToolbar(
     onImage: () -> Unit,
     onDialog: (String) -> Unit,
     onSlide: (String, String?) -> Unit = { _, _ -> },
+    onTable: (String) -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf<String?>(null) }
@@ -1260,6 +1291,16 @@ private fun EditToolbar(
                 }
                 if (word && t == 1) {
                     LabeledTool(Icons.Rounded.TableChart, stringResource(R.string.insert_table)) { onDialog("table") }
+                    Box {
+                        LabeledTool(Icons.Rounded.BorderAll, stringResource(R.string.table_edit)) { menu = "tbl" }
+                        DropdownMenu(expanded = menu == "tbl", onDismissRequest = { menu = null }) {
+                            listOf(
+                                "rowAbove" to R.string.tbl_row_above, "rowBelow" to R.string.tbl_row_below,
+                                "colLeft" to R.string.tbl_col_left, "colRight" to R.string.tbl_col_right,
+                                "delRow" to R.string.tbl_del_row, "delCol" to R.string.tbl_del_col, "delTable" to R.string.tbl_delete,
+                            ).forEach { (op, l) -> DropdownMenuItem(text = { Text(stringResource(l)) }, onClick = { menu = null; onTable(op) }) }
+                        }
+                    }
                     LabeledTool(Icons.Rounded.Image, stringResource(R.string.insert_image)) { onImage() }
                     LabeledTool(Icons.Rounded.HorizontalRule, stringResource(R.string.page_break)) { onJs("QO.insPB()") }
                     LabeledTool(Icons.Rounded.NoteAdd, stringResource(R.string.add_page)) { onJs("QO.addPage()") }
@@ -1709,8 +1750,10 @@ private fun XlsxToolbar(
                         Tool(Icons.Rounded.ContentCopy, label = stringResource(R.string.copy_cells)) { onDialog("copy") }
                         Tool(Icons.Rounded.ContentPaste, label = stringResource(R.string.paste_cells)) { onJs("XL.paste()") }
                         Tool(Icons.Rounded.Backspace, label = stringResource(R.string.clear_cells)) { onJs("XL.clear()") }
+                        Tool(Icons.Rounded.VerticalAlignBottom, label = stringResource(R.string.fill_down)) { onJs("XL.fill('down')") }
+                        Tool(Icons.AutoMirrored.Rounded.ArrowForward, label = stringResource(R.string.fill_right)) { onJs("XL.fill('right')") }
                     }
-                    1 -> listOf("SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA", "IF", "SUMIF", "COUNTIF", "ROUND").forEach { f ->
+                    1 -> listOf("SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA", "IF", "IFERROR", "SUMIF", "SUMIFS", "COUNTIF", "COUNTIFS", "VLOOKUP", "XLOOKUP", "INDEX", "MATCH", "ROUND", "TODAY", "DATE", "TEXT", "CONCAT", "LEFT", "LEN").forEach { f ->
                         Text(
                             if (f == "SUM") "Σ SUM" else f,
                             style = MaterialTheme.typography.labelLarge,

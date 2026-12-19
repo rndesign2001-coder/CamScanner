@@ -529,4 +529,15 @@
     <string name="err_doc_gone">Bu faylni endi ochib bo\'lmaydi: u o\'chirilgan yoki uni yuborgan ilova (masalan Telegram) bergan ruxsat tugagan. Faylni manba ilovadan qaytadan oching — shundan so\'ng u ilova xotirasida saqlanadi va bu yerdan doim ochiladi.</string>
     <string name="saved_local_copy">Saqlandi (manba fayl faqat o\'qish uchun — o\'zgarishlar ilova ichidagi nusxada)</string>
     <string name="edit_copy_made">Bu format faqat ko\'rish uchun — tahrirlash uchun nusxa yaratildi: %s</string>
+    <string name="fill_down">Pastga to\'ldirish</string>
+    <string name="fill_right">O\'ngga to\'ldirish</string>
+    <string name="table_edit">Jadvalni tahrirlash</string>
+    <string name="tbl_row_above">Yuqoriga qator qo\'shish</string>
+    <string name="tbl_row_below">Pastga qator qo\'shish</string>
+    <string name="tbl_col_left">Chapga ustun qo\'shish</string>
+    <string name="tbl_col_right">O\'ngga ustun qo\'shish</string>
+    <string name="tbl_del_row">Qatorni o\'chirish</string>
+    <string name="tbl_del_col">Ustunni o\'chirish</string>
+    <string name="tbl_delete">Jadvalni o\'chirish</string>
+    <string name="need_table_cursor">Avval jadval katagiga bosing (kursor jadval ichida bo\'lsin)</string>
 </resources>

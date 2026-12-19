@@ -523,7 +523,169 @@ object OfficeEditor {
         pkg.doc("word/document.xml", fl.tags)
         paragraphs(pkg, root, fl)
         (root["tables"] as? JsonArray)?.forEach { insertDocxTable(pkg, fl, it.jsonObject) }
+        (root["tblop"] as? JsonObject)?.let { docxTableOp(pkg, it) }
         pkg.docs["word/document.xml"]?.let { ensureParagraphs(it, "w:tc", "w:p") }
+    }
+
+    // ---------------------------------------------------------------- DOCX: mavjud jadval tuzilmasi
+
+    /** Qatordagi kataklar va ularning to'r (grid) ustunlari: (katak, boshlang'ich ustun, kenglik). */
+    private fun rowCells(tr: Element): List<Triple<Element, Int, Int>> {
+        var col = tr.child("w:trPr")?.child("w:gridBefore")?.getAttribute("w:val")?.toIntOrNull() ?: 0
+        val out = ArrayList<Triple<Element, Int, Int>>()
+        for (tc in tr.kids().filter { it.tagName == "w:tc" }) {
+            val span = tc.child("w:tcPr")?.child("w:gridSpan")?.getAttribute("w:val")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+            out += Triple(tc, col, span)
+            col += span
+        }
+        return out
+    }
+
+    /** Bo'sh katak: tcPr (birlashtirishsiz) va formatlangan bo'sh paragraf saqlanadi. */
+    private fun blankCell(src: Element, keepSpan: Boolean): Element {
+        val d = src.ownerDocument
+        val tc = d.createElement("w:tc")
+        src.child("w:tcPr")?.let { pr ->
+            val c = pr.cloneNode(true) as Element
+            c.child("w:vMerge")?.let { c.removeChild(it) }
+            c.child("w:hMerge")?.let { c.removeChild(it) }
+            if (!keepSpan) c.child("w:gridSpan")?.let { c.removeChild(it) }
+            tc.appendChild(c)
+        }
+        val p = d.createElement("w:p")
+        src.kids().firstOrNull { it.tagName == "w:p" }?.child("w:pPr")?.let { ppr ->
+            val c = ppr.cloneNode(true) as Element
+            c.child("w:sectPr")?.let { c.removeChild(it) }
+            p.appendChild(c)
+            // birinchi run formatini saqlaymiz (yangi matn shu uslubda yoziladi)
+            src.kids().firstOrNull { it.tagName == "w:p" }?.kids()?.firstOrNull { it.tagName == "w:r" }?.child("w:rPr")?.let { rpr ->
+                val prr = c.child("w:rPr") ?: d.createElement("w:rPr").also { c.appendChild(it) }
+                if (prr.firstChild == null) rpr.kids().forEach { k -> prr.appendChild(k.cloneNode(true)) }
+            }
+        }
+        tc.appendChild(p)
+        return tc
+    }
+
+    /** Katak kengliklarini to'r ustunlariga moslaydi. */
+    private fun syncWidths(tbl: Element, widths: List<Int>) {
+        val grid = tbl.child("w:tblGrid") ?: return
+        grid.kids().filter { it.tagName == "w:gridCol" }.forEach { grid.removeChild(it) }
+        widths.forEach { w -> grid.appendChild(tbl.ownerDocument.createElement("w:gridCol").also { it.setAttribute("w:w", w.toString()) }) }
+        for (tr in tbl.kids().filter { it.tagName == "w:tr" }) for ((tc, c0, span) in rowCells(tr)) {
+            val pr = tc.child("w:tcPr") ?: tbl.ownerDocument.createElement("w:tcPr").also { tc.insertBefore(it, tc.firstChild) }
+            val w = (c0 until minOf(c0 + span, widths.size)).sumOf { widths[it] }
+            if (w <= 0) continue
+            val tcw = pr.child("w:tcW") ?: tbl.ownerDocument.createElement("w:tcW").also { pr.insertBefore(it, pr.firstChild) }
+            tcw.setAttribute("w:w", w.toString()); tcw.setAttribute("w:type", "dxa")
+        }
+    }
+
+    /**
+     * Mavjud jadvalda qator/ustun qo'shish yoki o'chirish. [o]: tbl, tr (identifikatorlar), col (to'r ustuni),
+     * op: rowAbove, rowBelow, delRow, colLeft, colRight, delCol, delTable.
+     */
+    private fun docxTableOp(pkg: Pkg, o: JsonObject) {
+        val path = "word/document.xml"
+        val ti = id(o.str("tbl")) ?: return
+        val tbl = pkg.el(path, ti.tag, ti.n) ?: return
+        if (tbl.parentNode == null) return
+        val tr = id(o.str("tr"))?.let { pkg.el(path, it.tag, it.n) }?.takeIf { it.parentNode === tbl }
+        val col = (o["col"] as? JsonPrimitive)?.intOrNull ?: 0
+        val d = tbl.ownerDocument
+        fun removeTable() {
+            val parent = tbl.parentNode
+            val next = tbl.nextSibling
+            parent.removeChild(tbl)
+            // katak yoki tana oxirida paragraf bo'lishi shart
+            if ((parent as? Element)?.tagName == "w:tc" && (parent as Element).kids().none { it.tagName == "w:p" }) parent.appendChild(d.createElement("w:p"))
+            if ((parent as? Element)?.tagName == "w:body" && (next == null || (next as? Element)?.tagName == "w:sectPr")) parent.insertBefore(d.createElement("w:p"), next)
+        }
+        val gridWidths = tbl.child("w:tblGrid")?.kids()?.filter { it.tagName == "w:gridCol" }?.map { it.getAttribute("w:w").toIntOrNull() ?: 0 }?.toMutableList() ?: mutableListOf()
+        when (o.str("op")) {
+            "delTable" -> removeTable()
+            "rowAbove", "rowBelow" -> {
+                val ref = tr ?: return
+                val nr = ref.cloneNode(false) as Element
+                listOf("w:rsidR", "w:rsidTr", "w14:paraId", "w14:textId").forEach { nr.removeAttribute(it) }
+                ref.child("w:tblPrEx")?.let { nr.appendChild(it.cloneNode(true)) }
+                ref.child("w:trPr")?.let { pr -> nr.appendChild((pr.cloneNode(true) as Element).also { c -> c.child("w:tblHeader")?.let { h -> if (o.str("op") == "rowBelow") c.removeChild(h) } }) }
+                val rows = tbl.kids().filter { it.tagName == "w:tr" }
+                val below = if (o.str("op") == "rowAbove") ref else rows.getOrNull(rows.indexOf(ref) + 1)
+                val belowCells = below?.let { rowCells(it) } ?: emptyList()
+                fun continues(tc: Element?) = tc?.child("w:tcPr")?.child("w:vMerge")?.let { !it.hasAttribute("w:val") || it.getAttribute("w:val") == "continue" } == true
+                for ((tc, c0, _) in rowCells(ref)) {
+                    val nc = blankCell(tc, true)
+                    // vertikal birlashtirilgan hudud ichiga qo'shilsa — birlashtirish davom etadi
+                    if (continues(belowCells.firstOrNull { it.second == c0 }?.first)) {
+                        val pr = nc.child("w:tcPr") ?: d.createElement("w:tcPr").also { nc.insertBefore(it, nc.firstChild) }
+                        pr.appendChild(d.createElement("w:vMerge"))
+                    }
+                    nr.appendChild(nc)
+                }
+                if (o.str("op") == "rowAbove") tbl.insertBefore(nr, ref) else insertAfter(ref, nr)
+            }
+            "delRow" -> {
+                val ref = tr ?: return
+                // pastdagi qator vertikal birlashtirishni davom ettirsa — u endi boshlanish bo'ladi
+                val rows = tbl.kids().filter { it.tagName == "w:tr" }
+                val idx = rows.indexOf(ref)
+                val below = rows.getOrNull(idx + 1)
+                if (below != null) {
+                    val upper = rowCells(ref)
+                    for ((tc, c0, _) in rowCells(below)) {
+                        val vm = tc.child("w:tcPr")?.child("w:vMerge") ?: continue
+                        val restartAbove = upper.firstOrNull { it.second == c0 }?.first?.child("w:tcPr")?.child("w:vMerge")?.let { it.getAttribute("w:val") == "restart" || it.getAttribute("w:val").isEmpty() }
+                        if (!vm.hasAttribute("w:val") || vm.getAttribute("w:val") == "continue") {
+                            if (restartAbove == true) {
+                                val upperCell = upper.firstOrNull { it.second == c0 }?.first
+                                // matn yuqori katakda edi — pastga ko'chiramiz
+                                if (upperCell?.child("w:tcPr")?.child("w:vMerge")?.getAttribute("w:val") == "restart") {
+                                    vm.setAttribute("w:val", "restart")
+                                    tc.kids().filter { it.tagName == "w:p" || it.tagName == "w:tbl" }.forEach { tc.removeChild(it) }
+                                    upperCell.kids().filter { it.tagName == "w:p" || it.tagName == "w:tbl" }.forEach { tc.appendChild(it.cloneNode(true)) }
+                                }
+                            }
+                        }
+                    }
+                }
+                tbl.removeChild(ref)
+                if (tbl.kids().none { it.tagName == "w:tr" }) removeTable()
+            }
+            "colLeft", "colRight" -> {
+                val right = o.str("op") == "colRight"
+                for (row in tbl.kids().filter { it.tagName == "w:tr" }) {
+                    val cells = rowCells(row)
+                    val hit = cells.firstOrNull { col >= it.second && col < it.second + it.third } ?: cells.lastOrNull() ?: continue
+                    val nc = blankCell(hit.first, false)
+                    if (right) insertAfter(hit.first, nc) else row.insertBefore(nc, hit.first)
+                }
+                if (gridWidths.isNotEmpty()) {
+                    val total = gridWidths.sum()
+                    val at = (if (right) col + 1 else col).coerceIn(0, gridWidths.size)
+                    gridWidths.add(at, gridWidths.getOrElse(col.coerceIn(0, gridWidths.size - 1)) { total / maxOf(1, gridWidths.size) })
+                    // jami kenglik o'zgarmaydi (sahifadan chiqib ketmasligi uchun)
+                    val sum = gridWidths.sum().coerceAtLeast(1)
+                    syncWidths(tbl, gridWidths.map { (it.toLong() * total / sum).toInt().coerceAtLeast(200) })
+                }
+            }
+            "delCol" -> {
+                for (row in tbl.kids().filter { it.tagName == "w:tr" }) {
+                    val hit = rowCells(row).firstOrNull { col >= it.second && col < it.second + it.third } ?: continue
+                    if (hit.third > 1) {
+                        hit.first.child("w:tcPr")?.child("w:gridSpan")?.let { g -> if (hit.third - 1 > 1) g.setAttribute("w:val", (hit.third - 1).toString()) else g.parentNode.removeChild(g) }
+                    } else row.removeChild(hit.first)
+                    if (row.kids().none { it.tagName == "w:tc" }) tbl.removeChild(row)
+                }
+                if (tbl.kids().none { it.tagName == "w:tr" }) { removeTable(); return }
+                if (col in gridWidths.indices) {
+                    val total = gridWidths.sum()
+                    gridWidths.removeAt(col)
+                    val sum = gridWidths.sum().coerceAtLeast(1)
+                    if (gridWidths.isNotEmpty()) syncWidths(tbl, gridWidths.map { (it.toLong() * total / sum).toInt() })
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- DOCX: paragraf xususiyatlari, jadval, rasm

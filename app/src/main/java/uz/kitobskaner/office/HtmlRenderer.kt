@@ -634,7 +634,8 @@ body:not(.mobile) .pb{border:none;margin:0}
     }
 
     private fun docxTableInner(p: XmlPullParser, d: Docx): String {
-        val sb = StringBuilder("<div style=\"overflow-x:auto\"><table class=\"t\">")
+        val tid = p.eid()
+        val sb = StringBuilder("<div style=\"overflow-x:auto\"><table class=\"t\"" + (tid?.let { " data-tbl=\"$it\"" } ?: "") + ">")
         var borders = true
         p.children({ n ->
             when (n) {
@@ -646,7 +647,7 @@ body:not(.mobile) .pb{border:none;margin:0}
                     } else p.skipTag()
                 })
                 "w:tr" -> {
-                    sb.append("<tr>")
+                    sb.append(p.eid()?.let { "<tr data-tr=\"$it\">" } ?: "<tr>")
                     p.children({ c ->
                         if (c == "w:tc") {
                             var span = 1
@@ -2783,7 +2784,7 @@ body{background:#F3EFE6}
 
     companion object {
         val PPTX_TAGS = listOf("a:p", "a:r", "a:fld", "p:sp", "p:pic", "p:graphicFrame", "p:grpSp", "p:cxnSp")
-        val DOCX_TAGS = listOf("w:p", "w:r")
+        val DOCX_TAGS = listOf("w:p", "w:r", "w:tbl", "w:tr")
 
         fun escStatic(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
