@@ -268,11 +268,15 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     composable("pdfops/{mode}", arguments = listOf(navArgument("mode") { type = NavType.StringType })) {
-                        uz.kitobskaner.ui.tools.PdfOpsScreen(
-                            mode = it.arguments?.getString("mode") ?: "merge",
-                            onBack = { nav.popBackStack() },
-                            onDone = { f -> nav.navigate(Routes.result(f.absolutePath)) { popUpTo("main") } },
-                        )
+                        val m = it.arguments?.getString("mode") ?: "merge"
+                        val back: () -> Unit = { nav.popBackStack() }
+                        val done: (java.io.File) -> Unit = { f -> nav.navigate(Routes.result(f.absolutePath)) { popUpTo("main") } }
+                        when (m) {
+                            "idcard" -> uz.kitobskaner.ui.tools.IdCardScreen(back, done)
+                            "watermark", "numbers" -> uz.kitobskaner.ui.tools.PdfStampScreen(m, back, done)
+                            "qr" -> uz.kitobskaner.ui.tools.QrScreen(back, done)
+                            else -> uz.kitobskaner.ui.tools.PdfOpsScreen(mode = m, onBack = back, onDone = done)
+                        }
                     }
                     composable("sign") {
                         SignaturesScreen(

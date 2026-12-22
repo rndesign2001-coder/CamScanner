@@ -175,6 +175,17 @@ object PdfEdit {
         out
     }
 
+    /** Suv belgisi yoki sahifa raqamlari qo'shilgan yangi PDF. */
+    suspend fun stamp(context: Context, uri: Uri, mark: PdfStamp.Mark?, numbers: PdfStamp.Numbers?, out: File) = withContext(Dispatchers.IO) {
+        load(context, uri).use { doc ->
+            val font = context.assets.open(if (mark != null) "fonts/NotoSans-Bold.ttf" else "fonts/NotoSans-Regular.ttf").use { PDType0Font.load(doc, it) }
+            mark?.let { PdfStamp.watermark(doc, font, it) }
+            numbers?.let { PdfStamp.numbers(doc, font, it) }
+            out.parentFile?.mkdirs()
+            out.outputStream().buffered().use { doc.save(it) }
+        }
+    }
+
     /** PDF'ni o'qiladigan bloklarga aylantiradi. [image] — rasm baytlari (JPEG/PNG) va o'rnidan src qiymati. */
     suspend fun reflow(context: Context, uri: Uri, onProgress: (Float) -> Unit = {}, image: (ByteArray, Boolean) -> String?): PdfReflow.Result = withContext(Dispatchers.IO) {
         val job = coroutineContext[kotlinx.coroutines.Job]

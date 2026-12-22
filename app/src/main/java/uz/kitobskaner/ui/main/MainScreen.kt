@@ -184,6 +184,8 @@ fun MainScreen(
     val tools = listOf(
         Tool(R.drawable.ic3d_scan, R.string.tool_scan, R.string.tool_scan_sub, 0) { showSource = true },
         Tool(R.drawable.ic3d_book, R.string.src_bookcam, R.string.src_bookcam_hint, 0, onBookCam),
+        Tool(R.drawable.ic3d_clipboard, R.string.tool_idcard, R.string.tool_idcard_sub, 0) { onPdfOp("idcard") },
+        Tool(R.drawable.ic3d_sparkles, R.string.tool_qr, R.string.tool_qr_sub, 0) { onPdfOp("qr") },
         Tool(R.drawable.ic3d_gallery, R.string.tool_images_pdf, R.string.tool_images_pdf_sub, 0) { onPdfOp("images") },
         Tool(R.drawable.ic3d_ocr, R.string.tool_pdf_ocr, R.string.tool_pdf_ocr_sub, 0) { openPdf() },
         Tool(R.drawable.ic3d_word, R.string.new_word, R.string.new_word_sub, 1) { onNewDoc("docx") },
@@ -194,6 +196,8 @@ fun MainScreen(
         Tool(R.drawable.ic3d_pdf, R.string.pdf_pages, R.string.pdf_pages_sub, 1) { onPdfOp("pages") },
         Tool(R.drawable.ic3d_draw, R.string.pdf_annotate, R.string.pdf_annotate_sub, 1) { onPdfOp("annotate") },
         Tool(R.drawable.ic3d_merge, R.string.tool_merge, R.string.tool_merge_sub, 1) { onPdfOp("merge") },
+        Tool(R.drawable.ic3d_stamp, R.string.tool_watermark, R.string.tool_watermark_sub, 1) { onPdfOp("watermark") },
+        Tool(R.drawable.ic3d_books, R.string.tool_numbers, R.string.tool_numbers_sub, 1) { onPdfOp("numbers") },
         Tool(R.drawable.ic3d_compress, R.string.tool_compress, R.string.tool_compress_sub, 1, onCompress),
         Tool(R.drawable.ic3d_lock, R.string.tool_protect, R.string.tool_protect_sub, 1) { onPdfOp("protect") },
         Tool(R.drawable.ic3d_files, R.string.file_converter, R.string.file_converter_sub, 2) { onPdfOp("convert") },
