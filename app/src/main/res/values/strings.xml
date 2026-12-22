@@ -540,4 +540,23 @@
     <string name="tbl_del_col">Ustunni o\'chirish</string>
     <string name="tbl_delete">Jadvalni o\'chirish</string>
     <string name="need_table_cursor">Avval jadval katagiga bosing (kursor jadval ichida bo\'lsin)</string>
+    <string name="contents">Mundarija</string>
+    <string name="contents_empty">Bu hujjatda sarlavhalar topilmadi</string>
+    <string name="view_a4">A4 varaq</string>
+    <string name="view_sheet">Jadval</string>
+    <string name="view_slides">Slaydlar</string>
+    <string name="view_mobile_short">Mobil</string>
+    <string name="view_mode">Ko\'rinish</string>
+    <string name="display">Ko\'rinish</string>
+    <string name="background">Fon</string>
+    <string name="text_size">Matn o\'lchami</string>
+    <string name="full_screen">To\'liq ekran</string>
+    <string name="read_aloud">O\'qib berish</string>
+    <string name="tts_missing">Telefonda ovozli o\'qish (TTS) ovozi topilmadi. Google «Speech Services» ilovasini o\'rnating.</string>
+    <string name="tts_voice">O\'zbekcha ovoz yo\'q — «%1$s» ovozi ishlatilmoqda</string>
+    <string name="go_to_page">Sahifaga o\'tish</string>
+    <string name="open_link">Havolani ochish</string>
+    <string name="pdf_preparing">Matn tayyorlanmoqda</string>
+    <string name="pdf_no_text_mobile">Bu faylda matn yo\'q (skan yoki rasm). Avval OCR orqali matnga aylantiring.</string>
+    <string name="pdf_annotate_short">Belgilash</string>
 </resources>

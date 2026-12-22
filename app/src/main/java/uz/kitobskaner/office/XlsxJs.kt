@@ -234,6 +234,9 @@ function recalc(){cache={};var ts=document.querySelectorAll('td[data-f],td[data-
  var p=pos(t),v;try{v=val(p.si,p.r,p.c)}catch(e){if(e=='UNSUP'||e=='#PARSE'){if(t.hasAttribute('data-nf')){t.removeAttribute('data-cv');if(t!==document.activeElement)t.innerText='='+f}continue}v=String(e)}
  t.setAttribute('data-cv',typeof v=='boolean'?(v?'1':'0'):String(v));t.setAttribute('data-cvt',typeof v=='number'?'n':typeof v=='boolean'?'b':(String(v).charAt(0)=='#'?'e':'s'));
  if(t!==document.activeElement)t.innerText=show(t,v)}}
+/* Natijasi faylda saqlanmagan formulalar (boshqa dasturlar yaratgan fayllar) ochilishda hisoblab ko'rsatiladi. */
+function calcEmpty(){cache={};var ts=document.querySelectorAll('td[data-f]');for(var i=0;i<ts.length;i++){var t=ts[i];if(t.textContent||t.hasAttribute('data-v')||isArr(t))continue;var f=fOf(t);if(!f)continue;var p=pos(t);try{t.textContent=show(t,val(p.si,p.r,p.c));if(!t.style.textAlign)t.style.textAlign='right'}catch(e){t.textContent=typeof e=='string'&&e!='UNSUP'&&e.charAt(0)=='#'&&e!='#PARSE'?e:'='+f}}}
+try{calcEmpty()}catch(e){}
 function snap(t){var a={};['data-nf','data-nv','data-fmt','data-cv','data-cvt','style'].forEach(function(k){a[k]=t.getAttribute(k)});return{t:t,html:t.innerHTML,a:a}}
 function restore(s){s.t.innerHTML=s.html;for(var k in s.a){if(s.a[k]==null)s.t.removeAttribute(k);else s.t.setAttribute(k,s.a[k])}}
 function record(ts){undos.push(ts.map(snap));if(undos.length>200)undos.shift();redos=[]}

@@ -35,6 +35,16 @@ object OfficeConvert {
 
     // ---------------------------------------------------------------- → PDF
 
+    /** QV.prep() qaytargan qog'oz o'lchamini (pt) chop etish o'lchamiga aylantiradi. */
+    fun mediaOf(raw: String?): PrintAttributes.MediaSize {
+        val m = Regex("w\\D+([\\d.]+)\\D+h\\D+([\\d.]+)").find(raw ?: "") ?: return PrintAttributes.MediaSize.ISO_A4
+        val w = (m.groupValues[1].toFloat() * 1000 / 72).toInt(); val h = (m.groupValues[2].toFloat() * 1000 / 72).toInt()
+        if (w !in 500..60000 || h !in 500..60000) return PrintAttributes.MediaSize.ISO_A4
+        if (kotlin.math.abs(w - 8270) < 60 && kotlin.math.abs(h - 11690) < 60) return PrintAttributes.MediaSize.ISO_A4
+        if (kotlin.math.abs(h - 8270) < 60 && kotlin.math.abs(w - 11690) < 60) return PrintAttributes.MediaSize.ISO_A4.asLandscape()
+        return PrintAttributes.MediaSize("qo_${w}_$h", "QulayOfis", w, h)
+    }
+
     private const val PRINT_CSS = """<style>@media print{
 html,body{background:#fff!important}
 #docwrap{height:auto!important;overflow:visible!important}
@@ -51,18 +61,20 @@ table.x th{position:static!important}
 
     /** Hujjatni PDF faylga aylantiradi. [html] — HtmlRenderer natijasi. Asosiy oqimda chaqirilmasin. */
     @SuppressLint("SetJavaScriptEnabled")
-    suspend fun htmlToPdf(context: Context, html: String, landscape: Boolean, out: File): Boolean {
+    suspend fun htmlToPdf(context: Context, html: String, landscape: Boolean, out: File, scripts: Boolean = true): Boolean {
         val dir = File(context.cacheDir, "convert").apply { mkdirs() }
         val page = File(dir, "doc_${System.currentTimeMillis()}.html")
         // chop etish uslubi <head> oxiriga qo'shiladi
-        val withCss = if (html.contains("</head>")) html.replaceFirst("</head>", "$PRINT_CSS</head>") else PRINT_CSS + html
+        // varaqli hujjatlar o'z qog'oz o'lchami va hoshiyasi bilan chiqadi (QV.prep); oddiy HTML uchun umumiy hoshiya
+        val paged = html.contains("data-kind=")
+        val withCss = if (paged) html else if (html.contains("</head>")) html.replaceFirst("</head>", "$PRINT_CSS</head>") else PRINT_CSS + html
         withContext(Dispatchers.IO) { page.writeText(withCss) }
         out.parentFile?.mkdirs()
         val ok = withTimeout(120_000) {
             withContext(Dispatchers.Main) {
                 suspendCancellableCoroutine { cont ->
                     val wv = WebView(context)
-                    wv.settings.javaScriptEnabled = true
+                    wv.settings.javaScriptEnabled = scripts
                     wv.settings.allowFileAccess = true
                     wv.settings.blockNetworkLoads = true
                     var started = false
@@ -72,9 +84,7 @@ table.x th{position:static!important}
                             if (started) return
                             started = true
                             // sahifa skriptlari (o'lchash) tugashi uchun qisqa kutish; so'ng chop etishga tayyorlash
-                            wv.evaluateJavascript("try{if(window.QO)QO.view('mobile');if(window.pre)pre();}catch(e){}", null)
-                            Handler(Looper.getMainLooper()).postDelayed({
-                                val media = if (landscape) PrintAttributes.MediaSize.ISO_A4.asLandscape() else PrintAttributes.MediaSize.ISO_A4
+                            fun go(media: PrintAttributes.MediaSize) = Handler(Looper.getMainLooper()).postDelayed({
                                 val attrs = PrintAttributes.Builder()
                                     .setMediaSize(media)
                                     .setResolution(PrintAttributes.Resolution("pdf", "pdf", 300, 300))
@@ -91,6 +101,17 @@ table.x th{position:static!important}
                                     if (cont.isActive) cont.resume(false)
                                 }
                             }, 700)
+                            if (!paged) go(if (landscape) PrintAttributes.MediaSize.ISO_A4.asLandscape() else PrintAttributes.MediaSize.ISO_A4)
+                            else {
+                                // shriftlar yuklanib, sahifalash tugashi uchun kutiladi
+                                fun prep(left: Int) {
+                                    wv.evaluateJavascript("(function(){try{return document.fonts&&document.fonts.status=='loading'?'wait':QV.prep()}catch(e){return ''}})()") { r ->
+                                        if (r != null && r.contains("wait") && left > 0) Handler(Looper.getMainLooper()).postDelayed({ prep(left - 1) }, 200)
+                                        else go(mediaOf(r))
+                                    }
+                                }
+                                Handler(Looper.getMainLooper()).postDelayed({ prep(40) }, 250)
+                            }
                         }
                     }
                     wv.loadUrl("file://" + page.absolutePath)
@@ -104,11 +125,10 @@ table.x th{position:static!important}
 
     suspend fun toPdf(context: Context, bytes: ByteArray, fmt: Fmt, title: String, out: File): Boolean {
         val html = withContext(Dispatchers.Default) {
-            if (fmt == Fmt.TXT) textPage(HtmlRenderer.decodeText(bytes), title)
-            else HtmlRenderer(::plainImage).render(fmt, bytes, title)
+            HtmlRenderer(::plainImage).render(fmt, bytes, title)
         } ?: return false
         val landscape = fmt == Fmt.PPTX || fmt == Fmt.PPT || fmt == Fmt.ODP
-        return htmlToPdf(context, html, landscape, out)
+        return htmlToPdf(context, html, landscape, out, scripts = fmt != Fmt.HTML)
     }
 
     private fun plainImage(b: ByteArray, name: String): String? {
@@ -122,11 +142,6 @@ table.x th{position:static!important}
         }
         return "data:$mime;base64," + android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP)
     }
-
-    private fun textPage(text: String, title: String): String =
-        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>${HtmlRenderer.escStatic(title)}</title>" +
-            "<style>body{font:11pt/1.45 'Noto Sans',sans-serif;white-space:pre-wrap;overflow-wrap:break-word;margin:0}</style></head><body>" +
-            HtmlRenderer.escStatic(text) + "</body></html>"
 
     // ---------------------------------------------------------------- → DOCX
 

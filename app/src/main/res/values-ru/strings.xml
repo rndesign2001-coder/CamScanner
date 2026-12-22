@@ -539,4 +539,23 @@
     <string name="tbl_del_col">Удалить столбец</string>
     <string name="tbl_delete">Удалить таблицу</string>
     <string name="need_table_cursor">Сначала нажмите на ячейку таблицы</string>
+    <string name="contents">Содержание</string>
+    <string name="contents_empty">В документе не найдены заголовки</string>
+    <string name="view_a4">Лист A4</string>
+    <string name="view_sheet">Таблица</string>
+    <string name="view_slides">Слайды</string>
+    <string name="view_mobile_short">Мобильный</string>
+    <string name="view_mode">Вид</string>
+    <string name="display">Вид</string>
+    <string name="background">Фон</string>
+    <string name="text_size">Размер текста</string>
+    <string name="full_screen">Во весь экран</string>
+    <string name="read_aloud">Озвучить</string>
+    <string name="tts_missing">На телефоне нет голоса для озвучивания (TTS). Установите «Speech Services by Google».</string>
+    <string name="tts_voice">Узбекского голоса нет — используется «%1$s»</string>
+    <string name="go_to_page">Перейти к странице</string>
+    <string name="open_link">Открыть ссылку</string>
+    <string name="pdf_preparing">Подготовка текста</string>
+    <string name="pdf_no_text_mobile">В файле нет текста (скан или изображение). Сначала распознайте его через OCR.</string>
+    <string name="pdf_annotate_short">Пометки</string>
 </resources>

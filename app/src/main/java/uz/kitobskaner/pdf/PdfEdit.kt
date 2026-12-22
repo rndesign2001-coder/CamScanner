@@ -175,6 +175,28 @@ object PdfEdit {
         out
     }
 
+    /** PDF'ni o'qiladigan bloklarga aylantiradi. [image] — rasm baytlari (JPEG/PNG) va o'rnidan src qiymati. */
+    suspend fun reflow(context: Context, uri: Uri, onProgress: (Float) -> Unit = {}, image: (ByteArray, Boolean) -> String?): PdfReflow.Result = withContext(Dispatchers.IO) {
+        val job = coroutineContext[kotlinx.coroutines.Job]
+        load(context, uri).use { doc ->
+            var budget = 48L * 1024 * 1024
+            PdfReflow.extract(doc, onProgress = onProgress, stop = { job?.isActive == false }) { x ->
+                if (budget <= 0) null else {
+                    val src = x.image
+                    val k = 1500f / maxOf(src.width, src.height)
+                    val bmp = if (k < 1f) android.graphics.Bitmap.createScaledBitmap(src, (src.width * k).toInt().coerceAtLeast(1), (src.height * k).toInt().coerceAtLeast(1), true) else src
+                    val png = bmp.hasAlpha() && x.softMask != null
+                    val bos = java.io.ByteArrayOutputStream()
+                    bmp.compress(if (png) android.graphics.Bitmap.CompressFormat.PNG else android.graphics.Bitmap.CompressFormat.JPEG, 84, bos)
+                    if (bmp !== src) bmp.recycle()
+                    src.recycle()
+                    budget -= bos.size()
+                    image(bos.toByteArray(), png)
+                }
+            }
+        }
+    }
+
     /** Har bir sahifaning matni (skanerlangan PDF'da bo'sh bo'ladi). */
     suspend fun pageTexts(context: Context, uri: Uri): List<String> = withContext(Dispatchers.IO) {
         val doc = load(context, uri)

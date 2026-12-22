@@ -12,6 +12,9 @@
         android:maxSdkVersion="28" />
 
     <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <package android:name="org.telegram.messenger" />
         <package android:name="com.whatsapp" />
         <intent>

@@ -1,0 +1,7 @@
+Bu papkadagi shriftlar quyidagi erkin shriftlarning qisqartirilgan (subset) va nomi o'zgartirilgan nusxalari:
+- carlito-*  : Carlito, Copyright (c) 2010-2013 tyPoland Lukasz Dziedzic (Calibri bilan o'lchamdosh) — SIL Open Font License 1.1
+- caladea-*  : Caladea, Copyright (c) 2012 Huerta Tipografica (Cambria bilan o'lchamdosh) — SIL Open Font License 1.1 / Apache License 2.0
+- lserif-*, lsans-*, lmono-* : Liberation Fonts, Copyright (c) 2010 Google Corporation, (c) 2012 Red Hat, Inc.
+  (Times New Roman, Arial, Courier New bilan o'lchamdosh) — SIL Open Font License 1.1
+
+SIL Open Font License 1.1: https://openfontlicense.org

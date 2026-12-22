@@ -66,7 +66,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FormatAlignCenter
 import androidx.compose.material.icons.rounded.FormatAlignJustify
@@ -81,7 +80,6 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenWith
-import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
@@ -135,6 +133,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.automirrored.rounded.Article
+import androidx.compose.material.icons.automirrored.rounded.Toc
+import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.TextFormat
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -224,7 +233,8 @@ fun DocumentScreen(
     var kind by remember(uri) { mutableStateOf(FormatSniffer.byExtension(name, context.contentResolver.getType(uri))) }
     val office = kind.editable
     // sahifa/ko'rinish rejimlari bor (QO dvigateli bilan) formatlar
-    val paged = kind in setOf(Fmt.DOCX, Fmt.XLSX, Fmt.PPTX, Fmt.DOC, Fmt.XLS, Fmt.PPT, Fmt.ODT, Fmt.ODS, Fmt.ODP, Fmt.RTF)
+    val paged = kind in setOf(Fmt.DOCX, Fmt.XLSX, Fmt.PPTX, Fmt.DOC, Fmt.XLS, Fmt.PPT, Fmt.ODT, Fmt.ODS, Fmt.ODP, Fmt.RTF, Fmt.CSV, Fmt.TXT, Fmt.EPUB)
+    val group = when (kind) { Fmt.XLSX, Fmt.XLS, Fmt.ODS, Fmt.CSV -> "xls"; Fmt.PPTX, Fmt.PPT, Fmt.ODP -> "ppt"; Fmt.PDF -> "pdf"; else -> "doc" }
     val kindStr = when (kind) { Fmt.DOCX -> "docx"; Fmt.XLSX -> "xlsx"; Fmt.PPTX -> "pptx"; else -> "" }
     val base = name.substringBeforeLast('.')
     val ext = name.substringAfterLast('.', "txt").lowercase()
@@ -234,7 +244,25 @@ fun DocumentScreen(
     var busy by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var moveMode by remember { mutableStateOf(false) }
-    var mobileView by rememberSaveable { mutableStateOf(false) }
+    // o'qish rejimi: "desktop" (qog'oz varaqlari / jadval), "a4" (Excel chop etish betlari), "mobile" (ekranga moslashgan)
+    val prefs = remember { ReaderPrefs(context) }
+    var viewMode by rememberSaveable { mutableStateOf("") }
+    var readTheme by remember { mutableStateOf(prefs.theme) }
+    var readZoom by remember { mutableFloatStateOf(prefs.zoom) }
+    var pageInfo by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) } // sahifa, jami, foiz
+    var lastBlock by remember { mutableIntStateOf(-1) }
+    var restored by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf("") } // "toc", "view", "goto"
+    var toc by remember { mutableStateOf<List<TocItem>>(emptyList()) }
+    var full by remember { mutableStateOf(false) }
+    var link by remember { mutableStateOf<String?>(null) }
+    var textEdit by remember { mutableStateOf(false) }
+    // PDF'ning mobil ko'rinishi
+    var pdfHtml by remember { mutableStateOf<File?>(null) }
+    var pdfFlow by remember { mutableStateOf<uz.kitobskaner.pdf.PdfReflow.Result?>(null) }
+    var pdfProgress by remember { mutableFloatStateOf(-1f) }
+    var pdfCount by remember { mutableIntStateOf(0) }
+    var pdfPage by remember { mutableIntStateOf(0) }
     // joriy fayl baytlari (slayd amallari va saqlashlar shu yerda to'planadi)
     var work by remember { mutableStateOf<ByteArray?>(null) }
     var unsaved by remember { mutableStateOf(false) }
@@ -265,6 +293,8 @@ fun DocumentScreen(
     var hitIdx by remember { mutableIntStateOf(0) }
     var pageText by remember { mutableStateOf<String?>(null) }
     val web = remember { WebController() }
+    val speech = remember { SpeechReader(context) { b -> web.eval("QV.mark($b)") }.also { it.speed = prefs.speed } }
+    val noTextMsg = stringResource(R.string.pdf_no_text_mobile)
     val errOpen = stringResource(R.string.err_open_doc)
     val errGone = stringResource(R.string.err_doc_gone)
     val savedLocal = stringResource(R.string.saved_local_copy)
@@ -307,7 +337,9 @@ fun DocumentScreen(
     }
 
     LaunchedEffect(uri) {
+        fun useView() { if (viewMode.isEmpty()) viewMode = prefs.view(when (kind) { Fmt.XLSX, Fmt.XLS, Fmt.ODS, Fmt.CSV -> "xls"; Fmt.PPTX, Fmt.PPT, Fmt.ODP -> "ppt"; Fmt.PDF -> "pdf"; else -> "doc" }) }
         if (kind == Fmt.PDF) {
+            useView()
             withContext(Dispatchers.IO) { app.recents.opened(uri, name, uz.kitobskaner.pdf.PdfTools.size(context, uri), ext = "pdf") }
             return@LaunchedEffect
         }
@@ -317,12 +349,13 @@ fun DocumentScreen(
                 context.contentResolver.openInputStream(uri)?.use { s -> ByteArray(8192).let { b -> val n = s.read(b); if (n > 0) b.copyOf(n) else ByteArray(0) } }
             } ?: throw IllegalStateException("open")
             if (FormatSniffer.detect(head, name, null) == Fmt.PDF) {
-                kind = Fmt.PDF; loading = false
+                kind = Fmt.PDF; useView(); loading = false
                 withContext(Dispatchers.IO) { app.recents.opened(uri, name, uz.kitobskaner.pdf.PdfTools.size(context, uri), ext = "pdf") }
                 return@LaunchedEffect
             }
             val bytes = readOriginal()
             kind = withContext(Dispatchers.Default) { FormatSniffer.detect(bytes, name, context.contentResolver.getType(uri)) }
+            useView()
             if (kind == Fmt.PDF) {
                 loading = false
                 withContext(Dispatchers.IO) { app.recents.opened(uri, name, bytes.size.toLong(), bytes, "pdf") }
@@ -335,7 +368,7 @@ fun DocumentScreen(
                 if (startEditing && recoverOffer == null) editing = true
             }
             if (kind == Fmt.TXT || kind == Fmt.CSV) text = HtmlRenderer.decodeText(bytes)
-            if (kind != Fmt.UNKNOWN && kind != Fmt.TXT) render(bytes)
+            if (kind != Fmt.UNKNOWN) render(bytes)
             val k = kind
             withContext(Dispatchers.IO) {
                 app.recents.opened(uri, name, bytes.size.toLong(), bytes, when (k) { Fmt.UNKNOWN, Fmt.ENCRYPTED -> null; Fmt.IMAGE -> "jpg"; else -> k.name.lowercase() })
@@ -354,7 +387,15 @@ fun DocumentScreen(
 
     // sahifa qayta yuklanganda holatni tiklash
     web.onLoaded = {
-        if (mobileView) web.eval("QO.view('mobile')")
+        // tahrirda Excel/PowerPoint faqat asl ko'rinishda bo'ladi
+        web.eval("try{QV.theme('$readTheme');QV.fz($readZoom);" + (if (viewMode != "desktop" && viewMode.isNotEmpty() && !(editing && group != "doc")) "QO.view('$viewMode');" else "") + "}catch(e){}")
+        if (kind == Fmt.PDF) web.eval("QV.pn(${pdfPage + 1})")
+        else if (!restored) {
+            restored = true
+            val b = prefs.pos(uri.toString())
+            if (b > 0 && !editing) web.eval("try{QV.to($b,true)}catch(e){}")
+        } else if (lastBlock > 0 && pendingSlide < 0 && pendingSheet < 0) web.eval("try{QV.to($lastBlock,true)}catch(e){}")
+        web.onScroll?.invoke()
         if (editing) web.eval("QO.edit(true)")
         if (moveMode) web.eval("QO.layout(true)")
         if (pendingSheet >= 0) {
@@ -365,6 +406,111 @@ fun DocumentScreen(
             web.eval("setTimeout(function(){if(window.go)go($pendingSlide)},150)")
             pendingSlide = -1
         }
+    }
+
+    // sahifa ko'rsatkichi va o'qilgan joy: varaqlashda siyraklashtirib so'raladi
+    var asking by remember { mutableStateOf(false) }
+    web.onScroll = {
+        if (!asking) {
+            asking = true
+            scope.launch {
+                kotlinx.coroutines.delay(140)
+                asking = false
+                if (kind == Fmt.PDF) web.call("QV.curpn()")?.toIntOrNull()?.let { pdfPage = it - 1 }
+                else jsString(web.call("window.QV?QV.pos():''"))?.let { j ->
+                    jsonList("[$j]").firstOrNull()?.let { o -> pageInfo = Triple(o.int("p"), o.int("n"), o.int("f")); lastBlock = o.int("b") }
+                }
+            }
+        }
+    }
+    web.onLink = { link = it }
+    LaunchedEffect(pdfCount) {
+        if (pdfCount > 0) {
+            val p0 = prefs.pos(uri.toString())
+            if (p0 in 1 until pdfCount) pdfList.scrollToItem(p0)
+            snapshotFlow { pdfList.firstVisibleItemIndex }.collect { if (viewMode != "mobile") pdfPage = it }
+        }
+    }
+    DisposableEffect(uri) {
+        onDispose {
+            speech.release()
+            val v = if (kind == Fmt.PDF) pdfPage else lastBlock
+            if (v >= 0) prefs.setPos(uri.toString(), v)
+        }
+    }
+
+    /** PDF matnini tuzilmasi bilan tiklaydi (bir marta); matn bo'lmasa false. */
+    suspend fun ensureFlow(): Boolean {
+        pdfFlow?.let { return it.chars > 9 }
+        pdfProgress = 0f
+        try {
+            val r = uz.kitobskaner.pdf.PdfEdit.reflow(context, uri, onProgress = { pdfProgress = it }) { b, png ->
+                "data:image/${if (png) "png" else "jpeg"};base64," + android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP)
+            }
+            if (r.chars > 9) pdfHtml = withContext(Dispatchers.IO) {
+                File(context.cacheDir, "view/pdf_${System.currentTimeMillis()}.html").also { f ->
+                    f.parentFile?.apply { mkdirs(); listFiles()?.forEach { old -> old.delete() } }
+                    f.writeText(HtmlRenderer { _, _ -> null }.reflowDoc(r.body, name))
+                }
+            }
+            pdfFlow = r
+            return r.chars > 9
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            return false
+        } finally {
+            pdfProgress = -1f
+        }
+    }
+
+    fun changeView(m: String) {
+        if (m == viewMode) return
+        if (kind == Fmt.PDF) {
+            scope.launch {
+                if (m == "mobile" && !ensureFlow()) { toast(context, noTextMsg); return@launch }
+                val pg = pdfPage
+                viewMode = m; prefs.setView(group, m)
+                if (m == "desktop") { speech.stop(); pdfList.scrollToItem(pg) }
+            }
+        } else {
+            viewMode = m; prefs.setView(group, m)
+            web.eval("QO.view('$m')") { web.onScroll?.invoke() }
+        }
+    }
+    // PDF saqlangan rejim bo'yicha mobil ochilishi kerak bo'lsa
+    LaunchedEffect(kind, viewMode) { if (kind == Fmt.PDF && viewMode == "mobile" && pdfHtml == null && !ensureFlow()) { viewMode = "desktop"; toast(context, noTextMsg) } }
+
+    fun openContents() {
+        scope.launch {
+            toc = if (kind == Fmt.PDF) { ensureFlow(); pdfFlow?.outline?.map { TocItem(it.title, it.level, it.page, it.page) } ?: emptyList() }
+            else jsonList(jsString(web.call("QV.toc()"))).map { TocItem(it.str("t"), it.int("l", 1), it.int("b"), it.int("p")) }
+            sheet = "toc"
+        }
+    }
+
+    fun readAloud() {
+        if (speech.active) { speech.stop(); return }
+        scope.launch {
+            if (kind == Fmt.PDF && viewMode != "mobile") {
+                if (!ensureFlow()) { toast(context, noTextMsg); return@launch }
+                viewMode = "mobile"
+                kotlinx.coroutines.delay(1200)
+            }
+            val from = jsString(web.call("''+QV.at()"))?.toIntOrNull() ?: 0
+            val list = jsonList(jsString(web.call("QV.say()"))).map { SayItem(it.int("b"), it.str("t")) }.filter { it.text.isNotBlank() }
+            if (list.isEmpty()) toast(context, noTextMsg) else speech.start(list, from)
+        }
+    }
+
+    val window = (context as? android.app.Activity)?.window
+    DisposableEffect(full) {
+        val c = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
+        if (full) {
+            c?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            c?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { if (full) c?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
     }
 
     /** Ekrandagi o'zgarishlar qo'llangan fayl baytlari. */
@@ -583,6 +729,8 @@ fun DocumentScreen(
         }
     }
 
+    fun printWeb() = web.print(context, base) { web.onLoaded?.invoke() }
+
     /** Joriy hujjatni (saqlanmagan o'zgarishlar bilan) boshqa formatga aylantiradi. */
     fun convertTo(target: String) {
         scope.launch {
@@ -601,7 +749,7 @@ fun DocumentScreen(
                     if (target == "pdf" && htmlFile != null) {
                         // zaxira: tizimning chop etish oynasi ("PDF sifatida saqlash")
                         toast(context, printFallbackMsg)
-                        web.print(context, base)
+                        printWeb()
                     } else toast(context, convertFailed)
                 }
             } catch (e: Throwable) {
@@ -719,7 +867,8 @@ fun DocumentScreen(
     }
 
     BackHandler(enabled = office && (editing || unsaved)) { if (editing && !unsaved) exitEdit() else goBack() }
-    BackHandler(enabled = kind == Fmt.TXT && dirty) { leave = onBack }
+    BackHandler(enabled = kind == Fmt.TXT && textEdit) { if (dirty) leave = onBack else textEdit = false }
+    BackHandler(enabled = full) { full = false }
 
     fun saveTxt() {
         scope.launch {
@@ -736,10 +885,45 @@ fun DocumentScreen(
         }
     }
 
+    val sheetLabel = stringResource(R.string.view_sheet)
+    val a4Label = stringResource(R.string.view_a4)
+    val slidesLabel = stringResource(R.string.view_slides)
+    val mobileLabel = stringResource(R.string.view_mobile_short)
+    val modes = when (group) {
+        "xls" -> listOf("desktop" to sheetLabel, "a4" to a4Label, "mobile" to mobileLabel)
+        "ppt" -> listOf("desktop" to slidesLabel, "mobile" to mobileLabel)
+        else -> listOf("desktop" to a4Label, "mobile" to mobileLabel)
+    }
+    val showBar = !editing && !textEdit && !loading && error == null && (kind == Fmt.PDF || paged && htmlFile != null)
+    fun startEdit() {
+        speech.stop()
+        searching = false
+        web.clearFind()
+        if (kind == Fmt.TXT) { textEdit = true; return }
+        if (!office) { editCopy(); return }
+        if (group != "doc") viewMode = "desktop"
+        editing = true
+        web.eval("QO.edit(true)")
+    }
+
     Scaffold(
         containerColor = Color.Transparent,
+        bottomBar = {
+            if (speech.active) SpeechBar(speech) { v -> speech.rate(v); prefs.speed = v }
+            else if (showBar && !full) {
+                val cur = modes.indexOfFirst { it.first == viewMode }.coerceAtLeast(0)
+                ReaderBar(listOfNotNull(
+                    BarItem(when (modes[cur].first) { "mobile" -> Icons.Rounded.Smartphone; "a4" -> Icons.AutoMirrored.Rounded.Article; else -> if (group == "xls") Icons.Rounded.GridOn else if (group == "ppt") Icons.Rounded.Dashboard else Icons.AutoMirrored.Rounded.Article }, modes[cur].second, true) { changeView(modes[(cur + 1) % modes.size].first) },
+                    BarItem(Icons.AutoMirrored.Rounded.Toc, stringResource(R.string.contents)) { openContents() },
+                    if (group != "xls") BarItem(Icons.Rounded.VolumeUp, stringResource(R.string.read_aloud)) { readAloud() } else null,
+                    BarItem(Icons.Rounded.TextFormat, stringResource(R.string.display)) { sheet = "view" },
+                    if (kind == Fmt.PDF) BarItem(Icons.Rounded.Edit, stringResource(R.string.pdf_annotate_short)) { onPdfAnnotate(uri) }
+                    else if (office || kind == Fmt.TXT || editTarget != null) BarItem(Icons.Rounded.Edit, stringResource(R.string.edit)) { startEdit() } else null,
+                ))
+            }
+        },
         topBar = {
-            CenterAlignedTopAppBar(
+            if (!full) CenterAlignedTopAppBar(
                 navigationIcon = {
                     if (editing) IconButton(onClick = { exitEdit() }) { Icon(Icons.Rounded.Close, null) }
                     else IconButton(onClick = { goBack() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null) }
@@ -757,7 +941,7 @@ fun DocumentScreen(
                 actions = {
                     when {
                         kind == Fmt.PDF -> {
-                            IconButton(onClick = { searching = !searching; if (!searching) { pdfHits = emptyList(); query = "" } }) { Icon(Icons.Rounded.Search, null) }
+                            IconButton(onClick = { searching = !searching; if (!searching) { pdfHits = emptyList(); query = ""; web.clearFind() } }) { Icon(Icons.Rounded.Search, null) }
                             IconButton(onClick = { onSign(uri) }) { Icon(Icons.Rounded.Approval, stringResource(R.string.sign_title)) }
                             Box {
                                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more)) }
@@ -811,25 +995,8 @@ fun DocumentScreen(
                                 Icon(Icons.Rounded.Save, stringResource(R.string.save), tint = MaterialTheme.colorScheme.primary)
                             }
                         }
-                        paged && htmlFile != null -> {
-                            IconButton(onClick = {
-                                mobileView = !mobileView
-                                web.eval("QO.view('${if (mobileView) "mobile" else "desktop"}')")
-                            }) {
-                                Icon(
-                                    if (mobileView) Icons.Rounded.DesktopWindows else Icons.Rounded.PhoneAndroid,
-                                    stringResource(if (mobileView) R.string.view_desktop else R.string.view_mobile),
-                                )
-                            }
+                        paged && htmlFile != null && !textEdit -> {
                             IconButton(onClick = { searching = !searching; if (!searching) web.clearFind() }) { Icon(Icons.Rounded.Search, null) }
-                            if (office) IconButton(onClick = {
-                                searching = false
-                                web.clearFind()
-                                if (kindStr != "docx" && mobileView) mobileView = false
-                                editing = true
-                                web.eval("QO.edit(true)")
-                            }) { Icon(Icons.Rounded.Edit, stringResource(R.string.edit)) }
-                            else if (editTarget != null) IconButton(onClick = { editCopy() }) { Icon(Icons.Rounded.Edit, stringResource(R.string.edit)) }
                         }
                         kind == Fmt.TXT -> IconButton(onClick = { saveTxt() }, enabled = dirty) { Icon(Icons.Rounded.Save, null) }
                         htmlFile != null -> {
@@ -858,7 +1025,7 @@ fun DocumentScreen(
                             if (htmlFile != null) DropdownMenuItem(
                                 text = { Text(stringResource(R.string.print_pdf)) },
                                 leadingIcon = { Icon(Icons.Rounded.Print, null) },
-                                onClick = { menu = false; web.print(context, base) },
+                                onClick = { menu = false; printWeb() },
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.share)) },
@@ -899,6 +1066,10 @@ fun DocumentScreen(
                     }
                 }
                 loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                kind == Fmt.PDF && viewMode == "mobile" -> Column(Modifier.fillMaxSize().imePadding()) {
+                    if (searching) SearchBar(query, onQuery = { query = it; web.find(it) }, onPrev = { web.next(false) }, onNext = { web.next(true) })
+                    pdfHtml?.let { OfficeWebView(it, web, Modifier.weight(1f).fillMaxWidth()) }
+                }
                 kind == Fmt.PDF -> Column(Modifier.fillMaxSize()) {
                     if (searching) {
                         SearchBar(query, onQuery = { q ->
@@ -922,16 +1093,16 @@ fun DocumentScreen(
                             modifier = Modifier.padding(horizontal = 18.dp),
                         )
                     }
-                    PdfViewer(uri, pdfList)
+                    PdfViewer(uri, pdfList, readTheme) { pdfCount = it }
                 }
                 kind == Fmt.UNKNOWN -> LegacyNotice(name)
-                htmlFile != null -> Column(
+                htmlFile != null && !(kind == Fmt.TXT && textEdit) -> Column(
                     Modifier
                         .fillMaxSize()
                         .imePadding()
                 ) {
                     if (searching) SearchBar(query, onQuery = { query = it; web.find(it) }, onPrev = { web.next(false) }, onNext = { web.next(true) })
-                    OfficeWebView(htmlFile!!, web, Modifier.weight(1f).fillMaxWidth(), scripts = kind != Fmt.HTML && kind != Fmt.EPUB)
+                    OfficeWebView(htmlFile!!, web, Modifier.weight(1f).fillMaxWidth(), scripts = kind != Fmt.HTML)
                     if (editing && kind == Fmt.XLSX) XlsxToolbar(
                         rangeMode = rangeMode,
                         onRange = { rangeMode = !rangeMode; web.eval("XL.range($rangeMode)") },
@@ -975,8 +1146,59 @@ fun DocumentScreen(
                 )
                 else -> Text(stringResource(R.string.err_open_doc), Modifier.align(Alignment.Center).padding(24.dp))
             }
+            if (showBar && !speech.active) {
+                val pi = if (kind == Fmt.PDF) (if (pdfCount > 0) Triple(pdfPage + 1, pdfCount, 0) else null) else pageInfo
+                if (pi != null && (pi.second > 0 || group != "xls")) PagePill(
+                    if (pi.second > 0) "${pi.first} / ${pi.second}" else "${pi.third}%",
+                    Modifier.align(Alignment.BottomCenter).then(if (full) Modifier.navigationBarsPadding() else Modifier).padding(bottom = 14.dp),
+                    onClick = if (pi.second > 1) ({ sheet = "goto" }) else null,
+                )
+            }
+            if (full) androidx.compose.material3.FilledIconButton(
+                onClick = { full = false }, modifier = Modifier.align(Alignment.TopEnd).padding(14.dp),
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0x9917191F), contentColor = Color.White),
+            ) { Icon(Icons.Rounded.Close, stringResource(R.string.close)) }
         }
     }
+
+    when (sheet) {
+        "toc" -> ContentsSheet(toc, onDismiss = { sheet = "" }) { t ->
+            sheet = ""
+            if (kind != Fmt.PDF) web.eval("QV.to(${t.block})")
+            else if (viewMode == "mobile") web.eval("QV.pn(${t.page})")
+            else scope.launch { pdfList.scrollToItem((t.page - 1).coerceAtLeast(0)) }
+        }
+        "goto" -> {
+            val n = if (kind == Fmt.PDF) pdfCount else pageInfo?.second ?: 0
+            GoToPageDialog(n, onDismiss = { sheet = "" }) { v ->
+                sheet = ""
+                if (kind != Fmt.PDF) web.eval("QV.go($v)")
+                else if (viewMode == "mobile") web.eval("QV.pn($v)")
+                else scope.launch { pdfList.scrollToItem(v - 1) }
+            }
+        }
+        "view" -> DisplaySheet(
+            modes, viewMode, onMode = { sheet = ""; changeView(it) },
+            theme = readTheme, onTheme = { readTheme = it; prefs.theme = it; web.eval("QV.theme('$it')") },
+            zoom = readZoom, onZoom = { readZoom = it; prefs.zoom = it; web.eval("QV.fz($it)") },
+            onFull = { sheet = ""; full = true }, onDismiss = { sheet = "" },
+        )
+    }
+    link?.let { u ->
+        AlertDialog(
+            onDismissRequest = { link = null },
+            title = { Text(stringResource(R.string.open_link)) },
+            text = { Text(u) },
+            confirmButton = {
+                TextButton(onClick = {
+                    link = null
+                    try { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(u)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+                }) { Text(stringResource(R.string.open)) }
+            },
+            dismissButton = { TextButton(onClick = { link = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+    if (pdfProgress >= 0f) ProgressDialog(stringResource(R.string.pdf_preparing), pdfProgress)
 
     askSave?.let { bytes ->
         AlertDialog(
@@ -1546,7 +1768,7 @@ private fun Swatch(c: String, onPick: (String) -> Unit) {
 // ---------------------------------------------------------------- PDF
 
 @Composable
-private fun PdfViewer(uri: Uri, listState: androidx.compose.foundation.lazy.LazyListState) {
+private fun PdfViewer(uri: Uri, listState: androidx.compose.foundation.lazy.LazyListState, theme: String = "", onCount: (Int) -> Unit = {}) {
     val context = LocalContext.current
     val renderer = remember(uri) {
         try {
@@ -1562,6 +1784,15 @@ private fun PdfViewer(uri: Uri, listState: androidx.compose.foundation.lazy.Lazy
         return
     }
     val count = remember(renderer) { renderer.second.pageCount }
+    LaunchedEffect(count) { onCount(count) }
+    val filter = remember(theme) {
+        when (theme) {
+            "dark" -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(-.86f, 0f, 0f, 0f, 235f, 0f, -.86f, 0f, 0f, 235f, 0f, 0f, -.86f, 0f, 238f, 0f, 0f, 0f, 1f, 0f)))
+            "sepia" -> ColorFilter.tint(Color(0xFFF8F0DC), BlendMode.Multiply)
+            "green" -> ColorFilter.tint(Color(0xFFDCEBD8), BlendMode.Multiply)
+            else -> null
+        }
+    }
     var scale by remember { mutableFloatStateOf(1f) }
     var offsetX by remember { mutableFloatStateOf(0f) }
     LazyColumn(
@@ -1624,7 +1855,7 @@ private fun PdfViewer(uri: Uri, listState: androidx.compose.foundation.lazy.Lazy
                 contentAlignment = Alignment.Center,
             ) {
                 val b = bmp
-                if (b != null) Image(b, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+                if (b != null) Image(b, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, colorFilter = filter)
                 else CircularProgressIndicator()
             }
         }

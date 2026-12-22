@@ -25,6 +25,12 @@ class WebController {
     /** Sahifa to'liq yuklanganda chaqiriladi (ko'rinish rejimi, tahrirlashni qayta yoqish). */
     var onLoaded: (() -> Unit)? = null
 
+    /** Varaqlash (sahifa ko'rsatkichi uchun). */
+    var onScroll: (() -> Unit)? = null
+
+    /** Hujjatdagi tashqi havola bosilganda. */
+    var onLink: ((String) -> Unit)? = null
+
     /** JavaScript bajaradi; natija JSON qatori ko'rinishida (evaluateJavascript). */
     fun eval(js: String, cb: ((String?) -> Unit)? = null) {
         val v = view
@@ -44,11 +50,26 @@ class WebController {
         view?.clearMatches()
     }
 
-    /** Android chop etish oynasi — u yerdan "PDF sifatida saqlash" ham mumkin. */
-    fun print(context: Context, name: String) {
+    /** Android chop etish oynasi — u yerdan "PDF sifatida saqlash" ham mumkin. Varaqlar ekrandagi A4 ko'rinishining o'zi. */
+    fun print(context: Context, name: String, onDone: () -> Unit = {}) {
         val v = view ?: return
         val pm = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
-        pm.print(name, v.createPrintDocumentAdapter(name), PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build())
+        v.evaluateJavascript("(function(){try{return window.QV?QV.prep():''}catch(e){return ''}})()") { r ->
+            v.postDelayed({
+                val media = uz.kitobskaner.office.OfficeConvert.mediaOf(r)
+                val inner = v.createPrintDocumentAdapter(name)
+                val adapter = object : android.print.PrintDocumentAdapter() {
+                    override fun onStart() = inner.onStart()
+                    override fun onLayout(o: PrintAttributes?, n: PrintAttributes?, c: android.os.CancellationSignal?, cb: android.print.PrintDocumentAdapter.LayoutResultCallback?, e: android.os.Bundle?) = inner.onLayout(o, n, c, cb, e)
+                    override fun onWrite(p: Array<out android.print.PageRange>?, d: android.os.ParcelFileDescriptor?, c: android.os.CancellationSignal?, cb: android.print.PrintDocumentAdapter.WriteResultCallback?) = inner.onWrite(p, d, c, cb)
+                    override fun onFinish() {
+                        inner.onFinish()
+                        v.post { v.evaluateJavascript("try{if(window.QV)QV.unprep()}catch(e){}", null); onDone() }
+                    }
+                }
+                pm.print(name, adapter, PrintAttributes.Builder().setMediaSize(media).apply { if (r != null && r.length > 6) setMinMargins(PrintAttributes.Margins.NO_MARGINS) }.build())
+            }, 350)
+        }
     }
 }
 
@@ -75,9 +96,14 @@ fun OfficeWebView(htmlFile: File, controller: WebController, modifier: Modifier 
                 isFocusableInTouchMode = true
                 webViewClient = object : WebViewClient() {
                     // hujjat ichidagi havolalar tashqi brauzerda ochilmasin
-                    override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?) = true
+                    override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean {
+                        val u = request?.url
+                        if (u != null && u.scheme in setOf("http", "https", "mailto", "tel")) controller.onLink?.invoke(u.toString())
+                        return true
+                    }
                     override fun onPageFinished(view: WebView?, url: String?) { controller.onLoaded?.invoke() }
                 }
+                setOnScrollChangeListener { _, _, _, _, _ -> controller.onScroll?.invoke() }
                 setBackgroundColor(android.graphics.Color.rgb(233, 235, 240))
                 controller.view = this
                 tag = key

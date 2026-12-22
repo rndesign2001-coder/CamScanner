@@ -539,4 +539,23 @@
     <string name="tbl_del_col">Delete column</string>
     <string name="tbl_delete">Delete table</string>
     <string name="need_table_cursor">Tap a table cell first</string>
+    <string name="contents">Contents</string>
+    <string name="contents_empty">No headings found in this document</string>
+    <string name="view_a4">A4 page</string>
+    <string name="view_sheet">Grid</string>
+    <string name="view_slides">Slides</string>
+    <string name="view_mobile_short">Mobile</string>
+    <string name="view_mode">View</string>
+    <string name="display">Display</string>
+    <string name="background">Background</string>
+    <string name="text_size">Text size</string>
+    <string name="full_screen">Full screen</string>
+    <string name="read_aloud">Read aloud</string>
+    <string name="tts_missing">No text-to-speech voice found. Install Speech Services by Google.</string>
+    <string name="tts_voice">Using voice: %1$s</string>
+    <string name="go_to_page">Go to page</string>
+    <string name="open_link">Open link</string>
+    <string name="pdf_preparing">Preparing text</string>
+    <string name="pdf_no_text_mobile">This file has no text (scan or image). Run OCR on it first.</string>
+    <string name="pdf_annotate_short">Annotate</string>
 </resources>

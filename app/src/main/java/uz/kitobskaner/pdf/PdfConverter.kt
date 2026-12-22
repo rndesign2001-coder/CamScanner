@@ -44,7 +44,7 @@ class PdfConverter(private val context: Context, private val exporter: Exporter)
                     tmpDir.deleteRecursively()
                 }
                 ConvertTarget.TXT -> f.writeText(pagesText.joinToString("\n\n") { it.trim() })
-                ConvertTarget.DOCX -> f.outputStream().buffered().use { DocxWriter.write(name, blocksOf(pagesText), File(context.cacheDir, "none"), it) }
+                ConvertTarget.DOCX -> if (!richDocx(uri, f)) f.outputStream().buffered().use { DocxWriter.write(name, blocksOf(pagesText), File(context.cacheDir, "none"), it) }
                 ConvertTarget.XLSX -> f.outputStream().buffered().use { o ->
                     XlsxWriter.writeRows(pagesText.map { page ->
                         page.lines().filter { it.isNotBlank() }.map { line -> line.trim().split(Regex("\\s{2,}|\\t")) }
@@ -57,6 +57,18 @@ class PdfConverter(private val context: Context, private val exporter: Exporter)
         }
         exporter.refreshFiles()
         out
+    }
+
+    /** Tuzilmasi tiklangan Word fayl: sarlavha, qalin/kursiv, jadval va rasmlar bilan. */
+    private suspend fun richDocx(uri: Uri, out: File): Boolean = try {
+        val images = HashMap<String, ByteArray>()
+        val r = PdfEdit.reflow(context, uri) { b, _ -> "qoimg:${images.size + 1}".also { images[it] = b } }
+        val html = r.body.replace(Regex("<div data-pn=\"\\d+\" class=\"pn\">\\d+</div>"), "")
+        val b = if (r.chars < 5) null else uz.kitobskaner.office.HtmlDocx.convert(html, images)
+        if (b != null) out.writeBytes(b)
+        b != null
+    } catch (_: Exception) {
+        false
     }
 
     /** Sahifa matnini xatboshilarga ajratadi (satr oxiridagi bo'g'in ko'chirishlarni ham ulaydi). */

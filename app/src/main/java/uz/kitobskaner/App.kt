@@ -32,6 +32,7 @@ class App : Application() {
         exporter = Exporter(this, repository)
         signatures = uz.kitobskaner.data.SignatureStore(this)
         recents = uz.kitobskaner.data.RecentStore(this)
+        uz.kitobskaner.office.HtmlRenderer.fontData = { n -> try { assets.open("office_fonts/$n.woff2").use { it.readBytes() } } catch (_: Exception) { null } }
         OcrWorker.ensureChannel(this)
         // OCR modellarini oldindan tayyorlab qo'yamiz (birinchi skanerlash tezroq boshlanadi)
         Thread {
