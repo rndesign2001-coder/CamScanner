@@ -217,7 +217,7 @@ ${if (kind == "image") "" else fontFaces(css + body)}html,body{margin:0;padding:
 body{font-family:'Calibri','Carlito','Noto Sans',sans-serif;color:#111}
 body.th-sepia,body.th-sepia .xhead{background:#E9DFC9}body.th-sepia .page{background:#F8F0DC;color:#3B2F1E}
 body.th-green,body.th-green .xhead{background:#CFE0CB}body.th-green .page{background:#DCEBD8;color:#1E2F1E}
-body.th-dark,body.th-dark .xhead{background:#0E0F12}
+body.th-dark,body.th-dark .xhead,body.th-dark .tabs{background:#0E0F12}body.th-dark .tabs button:not(.on){background:#1C1E23;color:#D5D8DF;border-color:#33363D}body.th-sepia .tabs,body.th-green .tabs{background:transparent}
 body.th-dark .page,body.th-dark .sheet>table.x,body.th-dark .xpg,body.th-dark .card,body.th-dark .oc,body.th-dark #fbar{filter:invert(.92) hue-rotate(180deg)}
 body.th-dark.mobile .page{filter:none;background:#15171B;color:#D5D8DF}
 body.th-dark.mobile .page *:not(svg):not(svg *):not(mark){color:inherit!important;background-color:transparent!important;border-color:#3A3E47!important}

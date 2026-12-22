@@ -139,7 +139,7 @@ import androidx.compose.material.icons.automirrored.rounded.Toc
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.TextFormat
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.ColorFilter
@@ -427,7 +427,7 @@ fun DocumentScreen(
     LaunchedEffect(pdfCount) {
         if (pdfCount > 0) {
             val p0 = prefs.pos(uri.toString())
-            if (p0 in 1 until pdfCount) pdfList.scrollToItem(p0)
+            if (viewMode != "mobile" && p0 in 1 until pdfCount) pdfList.scrollToItem(p0)
             snapshotFlow { pdfList.firstVisibleItemIndex }.collect { if (viewMode != "mobile") pdfPage = it }
         }
     }
@@ -454,6 +454,8 @@ fun DocumentScreen(
                 }
             }
             pdfFlow = r
+            // fayl to'g'ridan-to'g'ri mobil ko'rinishda ochilsa: sahifa soni va o'qilgan joy shu yerda tiklanadi
+            if (pdfCount == 0) { pdfPage = prefs.pos(uri.toString()).coerceIn(0, (r.pages - 1).coerceAtLeast(0)); pdfCount = r.pages }
             return r.chars > 9
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -495,7 +497,8 @@ fun DocumentScreen(
             if (kind == Fmt.PDF && viewMode != "mobile") {
                 if (!ensureFlow()) { toast(context, noTextMsg); return@launch }
                 viewMode = "mobile"
-                kotlinx.coroutines.delay(1200)
+                // sahifa yuklanishini kutish
+                for (i in 0 until 50) { kotlinx.coroutines.delay(200); if (web.view != null && kotlinx.coroutines.withTimeoutOrNull(1000) { web.call("document.readyState=='complete'&&window.QV?1:0") } == "1") break }
             }
             val from = jsString(web.call("''+QV.at()"))?.toIntOrNull() ?: 0
             val list = jsonList(jsString(web.call("QV.say()"))).map { SayItem(it.int("b"), it.str("t")) }.filter { it.text.isNotBlank() }
@@ -915,7 +918,7 @@ fun DocumentScreen(
                 ReaderBar(listOfNotNull(
                     BarItem(when (modes[cur].first) { "mobile" -> Icons.Rounded.Smartphone; "a4" -> Icons.AutoMirrored.Rounded.Article; else -> if (group == "xls") Icons.Rounded.GridOn else if (group == "ppt") Icons.Rounded.Dashboard else Icons.AutoMirrored.Rounded.Article }, modes[cur].second, true) { changeView(modes[(cur + 1) % modes.size].first) },
                     BarItem(Icons.AutoMirrored.Rounded.Toc, stringResource(R.string.contents)) { openContents() },
-                    if (group != "xls") BarItem(Icons.Rounded.VolumeUp, stringResource(R.string.read_aloud)) { readAloud() } else null,
+                    if (group != "xls") BarItem(Icons.AutoMirrored.Rounded.VolumeUp, stringResource(R.string.read_aloud)) { readAloud() } else null,
                     BarItem(Icons.Rounded.TextFormat, stringResource(R.string.display)) { sheet = "view" },
                     if (kind == Fmt.PDF) BarItem(Icons.Rounded.Edit, stringResource(R.string.pdf_annotate_short)) { onPdfAnnotate(uri) }
                     else if (office || kind == Fmt.TXT || editTarget != null) BarItem(Icons.Rounded.Edit, stringResource(R.string.edit)) { startEdit() } else null,
@@ -957,7 +960,7 @@ fun DocumentScreen(
                                                 busy = true
                                                 try { pdfTexts = pdfTexts ?: uz.kitobskaner.pdf.PdfEdit.pageTexts(context, uri) } catch (_: Throwable) { pdfTexts = emptyList() }
                                                 busy = false
-                                                pageText = pdfTexts?.getOrNull(pdfList.firstVisibleItemIndex)?.trim() ?: ""
+                                                pageText = pdfTexts?.getOrNull(pdfPage)?.trim() ?: ""
                                             }
                                         })
                                     DropdownMenuItem(text = { Text(stringResource(R.string.tool_compress)) }, leadingIcon = { Icon(Icons.Rounded.Compress, null) },
