@@ -253,7 +253,8 @@ fun DocumentScreen(
     var moveMode by remember { mutableStateOf(false) }
     // o'qish rejimi: "desktop" (qog'oz varaqlari / jadval), "a4" (Excel chop etish betlari), "mobile" (ekranga moslashgan)
     val prefs = remember { ReaderPrefs(context) }
-    var viewMode by rememberSaveable { mutableStateOf("") }
+    // yangi hujjat doim haqiqiy qog'oz varag'ida ochiladi
+    var viewMode by rememberSaveable { mutableStateOf(if (startEditing) "desktop" else "") }
     var readTheme by remember { mutableStateOf(prefs.theme) }
     var readZoom by remember { mutableFloatStateOf(prefs.zoom) }
     var pageInfo by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) } // sahifa, jami, foiz
@@ -386,6 +387,7 @@ fun DocumentScreen(
                 if (startEditing && recoverOffer == null) editing = true
             }
             if (kind == Fmt.TXT || kind == Fmt.CSV) text = HtmlRenderer.decodeText(bytes)
+            if (startEditing && kind == Fmt.TXT && attempt == 0) textEdit = true
             if (kind != Fmt.UNKNOWN) render(bytes)
             val k = kind
             withContext(Dispatchers.IO) {
@@ -1016,6 +1018,9 @@ fun DocumentScreen(
                             }
                         }
                         editing -> {
+                            if (group == "doc") IconButton(onClick = { changeView(if (viewMode == "mobile") "desktop" else "mobile") }) {
+                                Icon(if (viewMode == "mobile") Icons.AutoMirrored.Rounded.Article else Icons.Rounded.Smartphone, if (viewMode == "mobile") a4Label else mobileLabel)
+                            }
                             IconButton(onClick = { startSave() }) {
                                 Icon(Icons.Rounded.Save, stringResource(R.string.save), tint = MaterialTheme.colorScheme.primary)
                             }

@@ -53,6 +53,45 @@ object PageAdjust {
     fun isIdentity(q: FloatArray) = q.contentEquals(floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f))
 
     /**
+     * Skanerdagi avtomatik kesish: varaq ishonchli topilgandagina chegarasi qaytadi, aks holda null
+     * (shubhali holatda rasm butunligicha qoladi — mazmun yo'qolmaydi).
+     */
+    fun document(src: Bitmap): FloatArray? {
+        val q = detect(src)
+        if (isIdentity(q)) return null
+        val small = ImageUtils.scaleDown(src, 200)
+        val w = small.width; val h = small.height
+        val px = IntArray(w * h)
+        small.getPixels(px, 0, w, 0, 0, w, h)
+        if (small !== src) small.recycle()
+        val lum = IntArray(px.size) { val c = px[it]; ((c shr 16 and 255) * 299 + (c shr 8 and 255) * 587 + (c and 255) * 114) / 1000 }
+        val th = ImageProcessing.otsu(IntArray(256).also { hh -> lum.forEach { hh[it]++ } })
+        val p = Array(4) { i -> floatArrayOf(q[2 * i] * w, q[2 * i + 1] * h) }
+        // burchaklar 60–120°, qarama-qarshi tomonlar yaqin uzunlikda
+        fun len(a: Int, b: Int) = hypot(p[a][0] - p[b][0], p[a][1] - p[b][1])
+        for (i in 0..3) {
+            val a = p[(i + 3) % 4]; val b = p[i]; val c = p[(i + 1) % 4]
+            val x1 = a[0] - b[0]; val y1 = a[1] - b[1]; val x2 = c[0] - b[0]; val y2 = c[1] - b[1]
+            val d = hypot(x1, y1) * hypot(x2, y2)
+            if (d < 1f || kotlin.math.abs((x1 * x2 + y1 * y2) / d) > .5f || x2 * y1 - y2 * x1 <= 0) return null
+        }
+        fun near(a: Float, b: Float) = minOf(a, b) / max(a, b) > .6f
+        if (!near(len(0, 1), len(3, 2)) || !near(len(0, 3), len(1, 2))) return null
+        fun inside(x: Float, y: Float): Boolean {
+            for (i in 0..3) { val a = p[i]; val b = p[(i + 1) % 4]; if ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) < 0) return false }
+            return true
+        }
+        var inN = 0; var inB = 0; var outN = 0; var outB = 0
+        for (y in 0 until h) for (x in 0 until w) {
+            val b = lum[y * w + x] > th
+            if (inside(x.toFloat(), y.toFloat())) { inN++; if (b) inB++ } else { outN++; if (b) outB++ }
+        }
+        // varaq ichi asosan yorug', tashqarisi asosan qorong'i bo'lishi shart
+        if (inN < w * h * .2f || inB < inN * .75f || outB > outN * .1f) return null
+        return q
+    }
+
+    /**
      * Hujjat chegarasini taxminiy topadi: fondan yorqinroq katta soha, burchaklari
      * (x+y) va (x−y) ekstremumlari bo'yicha. Topilmasa — butun rasm.
      */

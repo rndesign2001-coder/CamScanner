@@ -97,18 +97,18 @@ private val INK = Color(0xFFB9C0CC)
 /** Yangi hujjat: tur, blanka, qog'oz va yo'nalish tanlanadi — fayl faqat "Yaratish" bosilganda paydo bo'ladi. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NewDocScreen(startKind: String, onBack: () -> Unit, onCreated: (Uri) -> Unit) {
+fun NewDocScreen(startKind: String, startTemplate: String = "", onBack: () -> Unit, onCreated: (Uri) -> Unit) {
     val context = LocalContext.current
     val app = App.instance
     val scope = rememberCoroutineScope()
     val prefs = remember { NewDocPrefs(context) }
     var kind by rememberSaveable { mutableStateOf(startKind.takeIf { it in setOf("docx", "xlsx", "pptx") } ?: "docx") }
     var name by rememberSaveable { mutableStateOf("") }
-    var tplName by rememberSaveable { mutableStateOf("") }
+    var tplName by rememberSaveable { mutableStateOf(startTemplate) }
     val templates = NewDoc.Template.entries.filter { it.kind == kind }
     val tpl = templates.firstOrNull { it.name == tplName } ?: templates.firstOrNull()
     var word by remember { mutableStateOf(prefs.spec("docx")) }
-    var excel by remember { mutableStateOf(prefs.spec("xlsx")) }
+    var excel by remember { mutableStateOf(prefs.spec("xlsx").let { if (startTemplate == NewDoc.Template.XLS_ATTENDANCE.name) it.copy(landscape = true, fitWidth = true) else it }) }
     val spec = if (kind == "xlsx") excel else word
     var font by rememberSaveable { mutableStateOf(prefs.font) }
     var size by rememberSaveable { mutableStateOf(prefs.size) }
@@ -232,6 +232,22 @@ private fun title(t: NewDoc.Template) = when (t) {
     NewDoc.Template.XLS_BUDGET -> R.string.tpl_budget
     NewDoc.Template.XLS_INVOICE -> R.string.tpl_invoice
     NewDoc.Template.XLS_ATTENDANCE -> R.string.tpl_attendance
+}
+
+@Composable
+internal fun templateTitle(t: NewDoc.Template) = stringResource(title(t))
+
+/** Rangli hoshiyali kichik blanka ko'rinishi; [t] null bo'lsa — bo'sh slayd. */
+@Composable
+internal fun TemplateThumb(t: NewDoc.Template?, modifier: Modifier) {
+    val c = when (t?.kind) { "docx" -> Color(0xFF2F7BF6); "xlsx" -> Color(0xFF10B06B); else -> Color(0xFFFF8A1F) }
+    Box(modifier.height(140.dp).background(c.copy(alpha = if (t?.kind == "docx") .22f else .85f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+        if (t == null) PagePreview(160.0, 90.0, null, false, 92.dp) { o, a ->
+            drawRect(Color(0xFFFFB36B), Offset(o.x + a.width * .2f, o.y + a.height * .36f), Size(a.width * .6f, a.height * .1f))
+            drawRect(INK, Offset(o.x + a.width * .3f, o.y + a.height * .56f), Size(a.width * .4f, a.height * .05f))
+        }
+        else PagePreview(210.0, 297.0, if (t.kind == "xlsx") Margins.SHEET else Margins(18.0, 16.0, 18.0, 16.0), false, 120.dp) { o, a -> sketch(t, o, a) }
+    }
 }
 
 /** Blanka tuzilishining soddalashtirilgan chizmasi. */

@@ -1,6 +1,21 @@
 package uz.kitobskaner.ui.camera
 
 import android.Manifest
+import uz.kitobskaner.ui.components.rememberPageSource
+import uz.kitobskaner.image.PageAdjust
+import uz.kitobskaner.image.ImageUtils
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.collectAsState
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import android.content.pm.PackageManager
 import android.media.MediaActionSound
 import android.net.Uri
@@ -38,7 +53,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
@@ -179,7 +193,11 @@ private class AutoShot(private val onProgress: (Float) -> Unit, private val onFi
 }
 
 @Composable
-fun BookCameraScreen(projectId: String?, onBack: () -> Unit, onDone: (String) -> Unit) {
+fun BookCameraScreen(projectId: String?, onBack: () -> Unit, onDone: (String) -> Unit, startMode: String = "book", onOther: (String) -> Unit = {}) {
+    // "doc" — bir varaqli hujjat (avtomatik kesish), "book" — kitob (avtokadr, yoyilma)
+    var mode by rememberSaveable { mutableStateOf(startMode) }
+    var crop by rememberSaveable { mutableStateOf(true) }
+    var pending by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
     val app = App.instance
@@ -189,17 +207,17 @@ fun BookCameraScreen(projectId: String?, onBack: () -> Unit, onDone: (String) ->
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         granted = ok
-        if (!ok) onBack()
     }
     LaunchedEffect(Unit) { if (!granted) permission.launch(Manifest.permission.CAMERA) }
 
     val shots = remember { mutableStateListOf<Uri>() }
-    var auto by remember { mutableStateOf(true) }
+    var auto by remember { mutableStateOf(startMode == "book") }
     var flash by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var flashAnim by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    val spread = app.settings.value.scanMode == ScanMode.SPREAD
+    val settings by app.settings.collectAsState()
+    val spread = mode == "book" && settings.scanMode == ScanMode.SPREAD
     val ring by animateFloatAsState(progress, label = "ring")
     val shutterAlpha by animateFloatAsState(if (flashAnim) 0.75f else 0f, label = "flash")
 
@@ -219,8 +237,11 @@ fun BookCameraScreen(projectId: String?, onBack: () -> Unit, onDone: (String) ->
             ContextCompat.getMainExecutor(context),
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                    shots += Uri.fromFile(f)
                     flashAnim = false
+                    if (mode == "doc" && crop) {
+                        pending++
+                        scope.launch { cropFile(context, f); shots += Uri.fromFile(f); pending-- }
+                    } else shots += Uri.fromFile(f)
                     analyzer.shotTaken()
                     analyzer.busy = false
                 }
@@ -238,12 +259,13 @@ fun BookCameraScreen(projectId: String?, onBack: () -> Unit, onDone: (String) ->
     LaunchedEffect(auto) { analyzer.enabled = auto }
     DisposableEffect(Unit) { onDispose { executor.shutdown(); sound.release() } }
 
-    val defaultTitle = stringResource(R.string.default_book_title)
+    val defaultTitle = stringResource(if (mode == "doc") R.string.default_scan_title else R.string.default_book_title)
     val errImages = stringResource(R.string.err_images)
     fun finish() {
-        if (shots.isEmpty()) { onBack(); return }
+        if (shots.isEmpty() && pending == 0) return
         saving = true
         scope.launch {
+            while (pending > 0) kotlinx.coroutines.delay(100)
             val id = if (projectId == null) {
                 app.repository.createProject(shots.toList(), spread, defaultTitle)?.id
             } else {
@@ -256,6 +278,9 @@ fun BookCameraScreen(projectId: String?, onBack: () -> Unit, onDone: (String) ->
             } else toast(context, errImages)
         }
     }
+
+    // aqlli skaner va galereya rasmlari shu yerdagi suratlarga qo'shiladi
+    val source = rememberPageSource { shots += it }
 
     Box(
         Modifier
@@ -289,16 +314,23 @@ fun BookCameraScreen(projectId: String?, onBack: () -> Unit, onDone: (String) ->
             modifier = Modifier.fillMaxSize(),
         )
 
-        // kitob ramkasi (2 betli rejimda o'rtada bo'g'in chizig'i)
-        Canvas(
-            Modifier
-                .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 120.dp)
-        ) {
-            val stroke = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 14f)))
-            drawRoundRect(Color.White.copy(alpha = 0.55f), size = size, cornerRadius = CornerRadius(28f), style = stroke)
+        // ramka: yashil burchaklar (2 betli rejimda o'rtada bo'g'in chizig'i)
+        Canvas(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 26.dp, end = 26.dp, top = 78.dp, bottom = 236.dp)) {
+            val l = 34.dp.toPx(); val r = 14.dp.toPx(); val st = Stroke(4.dp.toPx(), cap = StrokeCap.Round)
+            for (sx in 0..1) for (sy in 0..1) {
+                val x = size.width * sx; val y = size.height * sy
+                val dx = if (sx == 0) 1f else -1f; val dy = if (sy == 0) 1f else -1f
+                drawPath(androidx.compose.ui.graphics.Path().apply {
+                    moveTo(x, y + dy * l); lineTo(x, y + dy * r); quadraticTo(x, y, x + dx * r, y); lineTo(x + dx * l, y)
+                }, GREEN, style = st)
+            }
             if (spread) drawLine(Color.White.copy(alpha = 0.45f), Offset(size.width / 2, 0f), Offset(size.width / 2, size.height), 2.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 12f)))
+        }
+        if (!granted) Column(Modifier.align(Alignment.Center).padding(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(stringResource(R.string.cam_permission), color = Color.White, style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Spacer(Modifier.height(12.dp))
+            GlassPill(stringResource(R.string.access_grant), true) { permission.launch(Manifest.permission.CAMERA) }
         }
         Box(
             Modifier
@@ -307,100 +339,107 @@ fun BookCameraScreen(projectId: String?, onBack: () -> Unit, onDone: (String) ->
         )
 
         // yuqori panel
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GlassIcon(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = Color.White) }
-            Spacer(Modifier.weight(1f))
-            GlassPill(
-                text = stringResource(if (auto) R.string.cam_auto_on else R.string.cam_auto_off),
-                active = auto,
-                onClick = { auto = !auto },
-            )
-            Spacer(Modifier.width(8.dp))
-            GlassPill(text = stringResource(if (spread) R.string.mode_spread else R.string.mode_single), active = false, onClick = {})
-            Spacer(Modifier.width(8.dp))
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            GlassIcon(onClick = onBack) { Icon(Icons.Rounded.Close, stringResource(R.string.cancel), tint = Color.White) }
+            Text(stringResource(R.string.scanner), color = Color.White, style = MaterialTheme.typography.titleLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f))
             GlassIcon(onClick = { flash = !flash }) {
-                Icon(if (flash) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff, null, tint = Color.White)
+                Icon(if (flash) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff, stringResource(R.string.flash), tint = if (flash) GREEN else Color.White)
             }
         }
 
         // pastki panel
         Column(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(bottom = 20.dp),
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = .55f)).navigationBarsPadding().padding(top = 12.dp, bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (mode == "doc") GlassPill(stringResource(if (crop) R.string.crop_on else R.string.crop_off), crop) { crop = !crop }
+                else {
+                    GlassPill(stringResource(if (auto) R.string.cam_auto_on else R.string.cam_auto_off), auto) { auto = !auto }
+                    GlassPill(stringResource(if (spread) R.string.mode_spread else R.string.mode_single), false) {
+                        app.settingsStore.update { it.copy(scanMode = if (spread) ScanMode.SINGLE else ScanMode.SPREAD) }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
             Text(
-                stringResource(if (auto) R.string.cam_hint_auto else R.string.cam_hint_manual),
-                color = Color.White.copy(alpha = 0.9f),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.Black.copy(alpha = 0.35f))
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                stringResource(if (mode == "doc") R.string.cam_hint_doc else if (auto) R.string.cam_hint_auto else R.string.cam_hint_manual),
+                color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 24.dp),
             )
-            Spacer(Modifier.height(18.dp))
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 28.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-                    if (shots.isNotEmpty()) Box(
-                        Modifier
-                            .size(56.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color.White.copy(alpha = 0.18f))
-                            .border(1.dp, Color.White.copy(alpha = 0.5f), RoundedCornerShape(16.dp)),
-                        contentAlignment = Alignment.Center
-                    ) { Text("${shots.size}", color = Color.White, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleLarge) }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 26.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Box(Modifier.size(58.dp).clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = .16f)).clickable { source.gallery() }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.PhotoLibrary, stringResource(R.string.src_gallery), tint = Color.White)
                 }
                 // tutqich: avtokadr tayyorligi halqa sifatida
+                val shoot = stringResource(R.string.take_photo)
                 Box(
-                    Modifier
-                        .size(86.dp)
-                        .clickable(enabled = !analyzer.busy) { analyzer.busy = true; takePhoto() },
+                    Modifier.size(84.dp).clip(CircleShape).clickable(enabled = granted) { if (!analyzer.busy) { analyzer.busy = true; takePhoto() } }.semantics { contentDescription = shoot },
                     contentAlignment = Alignment.Center,
                 ) {
                     Canvas(Modifier.fillMaxSize()) {
-                        drawCircle(Color.White.copy(alpha = 0.35f), style = Stroke(5.dp.toPx()))
-                        if (auto) drawArc(
-                            Color(0xFF4ADE80), -90f, 360f * ring, false,
-                            style = Stroke(5.dp.toPx(), cap = StrokeCap.Round),
-                            size = GSize(size.width, size.height)
-                        )
+                        val w = 4.dp.toPx()
+                        drawCircle(Color.White, radius = size.minDimension / 2 - w / 2, style = Stroke(w))
+                        if (auto) drawArc(GREEN, -90f, 360f * ring, false, topLeft = Offset(w / 2, w / 2), size = GSize(size.width - w, size.height - w), style = Stroke(w, cap = StrokeCap.Round))
                     }
-                    Box(
-                        Modifier
-                            .size(66.dp)
-                            .clip(CircleShape)
-                            .background(Color.White)
-                    )
+                    Box(Modifier.size(66.dp).clip(CircleShape).background(uz.kitobskaner.ui.theme.brandGradient), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.PhotoCamera, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                    }
                 }
-                Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-                    Box(
-                        Modifier
-                            .size(56.dp)
-                            .clip(CircleShape)
-                            .background(if (shots.isEmpty()) Color.White.copy(alpha = 0.18f) else Color(0xFF22C55E))
-                            .clickable { finish() },
-                        contentAlignment = Alignment.Center
-                    ) { Icon(Icons.Rounded.Check, null, tint = Color.White) }
+                // oxirgi surat; bosilsa — saqlash va davom etish
+                Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) {
+                    val done = stringResource(R.string.done)
+                    if (shots.isNotEmpty() || pending > 0) Box(
+                        Modifier.size(58.dp).clip(RoundedCornerShape(16.dp)).background(GREEN).clickable { finish() }.border(2.dp, GREEN, RoundedCornerShape(16.dp)).semantics { contentDescription = done },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        shots.lastOrNull()?.let { coil.compose.AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop, alpha = .55f) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                            Text("${shots.size + pending}", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ModeChip(R.string.q_document, mode == "doc") { mode = "doc"; auto = false }
+                ModeChip(R.string.default_book_title, mode == "book") { mode = "book"; auto = true }
+                ModeChip(R.string.src_scanner, false) { source.scan() }
+                if (projectId == null && shots.isEmpty()) {
+                    ModeChip(R.string.mode_id, false) { onOther("idcard") }
+                    ModeChip(R.string.tool_qr, false) { onOther("qr") }
                 }
             }
         }
     }
     if (saving) ProgressDialog(stringResource(R.string.preparing_pages), null)
+}
+
+private val GREEN = Color(0xFF17C98B)
+
+@Composable
+private fun ModeChip(text: Int, on: Boolean, onClick: () -> Unit) {
+    Text(
+        stringResource(text), color = Color.White, style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) Color(0xFF0BA574) else Color.Transparent).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 9.dp),
+    )
+}
+
+/** Varaq chetlari ishonchli topilsa, rasmni shu bo'yicha kesib to'g'rilaydi; aks holda fayl o'zgarmaydi. */
+private suspend fun cropFile(context: android.content.Context, f: File) = withContext(Dispatchers.Default) {
+    try {
+        val src = ImageUtils.decodeUri(context, Uri.fromFile(f), 3600) ?: return@withContext
+        val q = PageAdjust.document(src) ?: return@withContext
+        val out = PageAdjust.warp(src, q)
+        val tmp = File(f.path + ".tmp")
+        ImageUtils.saveJpeg(out, tmp)
+        tmp.renameTo(f)
+    } catch (_: Throwable) {
+        // xotira yetmasa ham asl surat saqlanib qoladi
+    }
+    Unit
 }
 
 @Composable

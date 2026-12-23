@@ -127,14 +127,13 @@ fun SettingsScreen(onBack: () -> Unit, onLanguageChanged: () -> Unit) {
                         val palettes = buildList {
                             add(Palette.INDIGO to R.string.pal_indigo)
                             add(Palette.OCEAN to R.string.pal_ocean)
-                            add(Palette.EMERALD to R.string.pal_emerald)
                             add(Palette.SUNSET to R.string.pal_sunset)
                             add(Palette.ROSE to R.string.pal_rose)
                             add(Palette.GRAPHITE to R.string.pal_graphite)
                             if (Build.VERSION.SDK_INT >= 31) add(Palette.DYNAMIC to R.string.pal_dynamic)
                         }
                         palettes.forEach { (pal, label) ->
-                            val selected = s.palette == pal
+                            val selected = s.palette == pal || pal == Palette.INDIGO && s.palette == Palette.EMERALD
                             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(64.dp)) {
                                 Surface(
                                     onClick = { store.update { it.copy(palette = pal) } },
@@ -244,7 +243,7 @@ private fun About() {
     ) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.AutoStories, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.logo_mark), null, Modifier.size(30.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(stringResource(R.string.app_name) + " " + BuildConfig.VERSION_NAME, color = Color.White, style = MaterialTheme.typography.titleMedium)
             }

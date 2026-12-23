@@ -123,9 +123,10 @@ class MainActivity : ComponentActivity() {
                             onCompress = { nav.navigate(Routes.compress()) },
                             onConvert = { nav.navigate(Routes.convert(it)) },
                             onOpenDoc = { nav.navigate(Routes.doc(it)) },
-                            onNewDoc = { kind -> nav.navigate("newdoc/$kind") },
+                            onNewDoc = { kind, tpl -> nav.navigate("newdoc/$kind?tpl=$tpl") },
+                            onEditDoc = { u -> nav.navigate(Routes.doc(u, edit = true)) },
                             onSign = { nav.navigate("sign") },
-                            onBookCam = { nav.navigate("bookcam") },
+                            onCamera = { mode -> nav.navigate("bookcam?mode=$mode") },
                             onPdfOp = { m ->
                                 when (m) {
                                     "pages" -> nav.navigate("pdfpages")
@@ -137,9 +138,10 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     }
-                    composable("newdoc/{kind}") {
+                    composable("newdoc/{kind}?tpl={tpl}", arguments = listOf(navArgument("tpl") { type = NavType.StringType; defaultValue = "" })) {
                         uz.kitobskaner.ui.office.NewDocScreen(
                             startKind = it.arguments?.getString("kind") ?: "docx",
+                            startTemplate = it.arguments?.getString("tpl") ?: "",
                             onBack = { nav.popBackStack() },
                             onCreated = { u -> nav.navigate(Routes.doc(u, edit = true)) { popUpTo("main") } },
                         )
@@ -210,12 +212,17 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     composable(
-                        "bookcam?project={project}",
-                        arguments = listOf(navArgument("project") { type = NavType.StringType; defaultValue = "" })
+                        "bookcam?project={project}&mode={mode}",
+                        arguments = listOf(
+                            navArgument("project") { type = NavType.StringType; defaultValue = "" },
+                            navArgument("mode") { type = NavType.StringType; defaultValue = "book" },
+                        )
                     ) {
                         val pid = it.arguments?.getString("project")?.ifEmpty { null }
                         BookCameraScreen(
                             projectId = pid,
+                            startMode = it.arguments?.getString("mode") ?: "book",
+                            onOther = { m -> nav.navigate("pdfops/$m") { popUpTo("main") } },
                             onBack = { nav.popBackStack() },
                             onDone = { id ->
                                 nav.popBackStack()

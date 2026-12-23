@@ -43,20 +43,20 @@ fun GlassBackdrop(modifier: Modifier = Modifier) {
 
 /** iOS uslubidagi sirt: oq (tunda to'q) to'ldirish, ingichka chegara va juda yengil soya. */
 fun Modifier.glass(
-    shape: Shape = RoundedCornerShape(12.dp),
+    shape: Shape = RoundedCornerShape(14.dp),
     dark: Boolean,
-    elevation: Dp = 0.dp,
+    elevation: Dp = 2.dp,
     @Suppress("UNUSED_PARAMETER") tint: Color = Color.White,
 ): Modifier = this
     .shadow(elevation, shape, ambientColor = Color(0x14000000), spotColor = Color(0x14000000))
     .clip(shape)
     .background(if (dark) Color(0xFF1A1C21) else Color.White)
-    .border(1.dp, if (dark) Color(0xFF2A2D35) else Color(0xFFE9ECF1), shape)
+    .border(1.dp, if (dark) Color(0xFF2A2D35) else Color(0xFFEDF1F0), shape)
 
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(12.dp),
+    shape: Shape = RoundedCornerShape(14.dp),
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -84,7 +84,7 @@ fun GlassButton(
     val brand = LocalBrand.current
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(14.dp)
     val primary = androidx.compose.material3.MaterialTheme.colorScheme.primary
     Box(
         modifier

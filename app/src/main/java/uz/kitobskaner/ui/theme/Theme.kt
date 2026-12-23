@@ -32,18 +32,14 @@ val Amber = Color(0xFFF59E0B)
 class PaletteSpec(val primary: Color, val secondary: Color, val tertiary: Color, val gradient: List<Color>)
 
 fun spec(p: Palette): PaletteSpec = when (p) {
-    // QulayOfis brendi: logotipdagi yorqin ko'k + yashil
-    Palette.INDIGO, Palette.DYNAMIC -> PaletteSpec(
-        Color(0xFF2563EB), Color(0xFF16A36A), Color(0xFFF59E0B),
-        listOf(Color(0xFF2563EB), Color(0xFF2563EB), Color(0xFF3B82F6))
+    // QulayOfis brendi: logotipdagi yashil (EMERALD — eski sozlamalar uchun, xuddi shu rang)
+    Palette.INDIGO, Palette.DYNAMIC, Palette.EMERALD -> PaletteSpec(
+        Color(0xFF0BA574), Color(0xFF2F7BF6), Color(0xFFFF8A1F),
+        listOf(Color(0xFF07B981), Color(0xFF08A97B), Color(0xFF049A78))
     )
     Palette.OCEAN -> PaletteSpec(
         Color(0xFF0284C7), Color(0xFF14B8A6), Color(0xFFF97316),
         listOf(Color(0xFF0369A1), Color(0xFF0284C7), Color(0xFF06B6D4))
-    )
-    Palette.EMERALD -> PaletteSpec(
-        Color(0xFF059669), Color(0xFF0EA5E9), Color(0xFFEAB308),
-        listOf(Color(0xFF065F46), Color(0xFF059669), Color(0xFF34D399))
     )
     Palette.SUNSET -> PaletteSpec(
         Color(0xFFEA580C), Color(0xFFDB2777), Color(0xFF8B5CF6),
@@ -75,18 +71,18 @@ private fun lightScheme(s: PaletteSpec): ColorScheme = lightColorScheme(
     tertiaryContainer = lerp(s.tertiary, White, 0.82f),
     onTertiaryContainer = lerp(s.tertiary, Color.Black, 0.62f),
     background = Color.Transparent,
-    onBackground = Color(0xFF17191F),
+    onBackground = Color(0xFF0C1B2A),
     surface = White,
-    onSurface = Color(0xFF17191F),
-    surfaceVariant = Color(0xFFF1F3F6),
-    onSurfaceVariant = Color(0xFF858B98),
+    onSurface = Color(0xFF0C1B2A),
+    surfaceVariant = Color(0xFFF0F4F3),
+    onSurfaceVariant = Color(0xFF6B7685),
     surfaceContainerLowest = lerp(s.primary, White, 0.97f),
     surfaceContainerLow = lerp(s.primary, White, 0.975f),
     surfaceContainer = lerp(s.primary, White, 0.95f),
     surfaceContainerHigh = lerp(s.primary, White, 0.92f),
     surfaceContainerHighest = lerp(s.primary, White, 0.89f),
     outline = Color(0xFFC9CED8),
-    outlineVariant = Color(0xFFE9ECF1),
+    outlineVariant = Color(0xFFE8EDEC),
     error = Color(0xFFE5484D),
 )
 
@@ -137,7 +133,7 @@ private val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(16.dp),
     extraLarge = RoundedCornerShape(12.dp),
 )
 
@@ -166,7 +162,14 @@ fun KitobTheme(mode: ThemeMode, palette: Palette, content: @Composable () -> Uni
     val gradColors = if (palette == Palette.DYNAMIC && Build.VERSION.SDK_INT >= 31) {
         listOf(scheme.primary, lerp(scheme.primary, scheme.tertiary, 0.5f), scheme.tertiary)
     } else if (dark) s.gradient.map { lerp(it, Night, 0.18f) } else s.gradient
-    CompositionLocalProvider(LocalBrand provides Brand(Brush.linearGradient(gradColors), gradColors, dark, if (dark) Color(0xFF0E0F12) else Color(0xFFF7F8FA))) {
+    // holat satri yozuvlari ilova mavzusiga mos bo'lsin (telefon tungi, ilova yorug' rejimda bo'lsa ham o'qiladi)
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (!view.isInEditMode) androidx.compose.runtime.SideEffect {
+        val w = (view.context as? android.app.Activity)?.window ?: return@SideEffect
+        androidx.core.view.WindowCompat.getInsetsController(w, view).run { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
+        if (Build.VERSION.SDK_INT >= 29) w.isNavigationBarContrastEnforced = false
+    }
+    CompositionLocalProvider(LocalBrand provides Brand(Brush.linearGradient(gradColors), gradColors, dark, if (dark) Color(0xFF0E0F12) else Color(0xFFF7FAF9))) {
         MaterialTheme(colorScheme = scheme, typography = AppTypography, shapes = AppShapes) {
             // matn rangi butun ilova bo'ylab mavzuga mos (tungi rejimda qora matn bo'lmasin)
             CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides scheme.onBackground) {

@@ -81,6 +81,8 @@ fun OfficeWebView(htmlFile: File, controller: WebController, modifier: Modifier 
     AndroidView(
         factory = { ctx ->
             WebView(ctx).apply {
+                // WRAP_CONTENT bo'lsa WebView sahifa balandligini 0 deb hisoblaydi (100vh = 0) — varaq qisqarib qoladi
+                layoutParams = android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
                 // JavaScript faqat o'zimiz yaratgan sahifalar uchun; begona HTML/EPUB — o'chirilgan
                 settings.javaScriptEnabled = scripts
                 settings.allowFileAccess = true

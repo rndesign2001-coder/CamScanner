@@ -1,5 +1,11 @@
 package uz.kitobskaner.ui.main
 
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.DocumentScanner
@@ -140,16 +146,18 @@ fun MainScreen(
     onConvert: (String?) -> Unit,
     onOpenDoc: (android.net.Uri) -> Unit,
     onSign: () -> Unit,
-    onBookCam: () -> Unit,
+    onCamera: (String) -> Unit,
     onPdfOp: (String) -> Unit,
-    onNewDoc: (String) -> Unit = {},
+    onNewDoc: (String, String) -> Unit,
+    onEditDoc: (android.net.Uri) -> Unit,
 ) {
     val context = LocalContext.current
     val app = App.instance
     val repo = app.repository
     val scope = rememberCoroutineScope()
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var showSource by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf("") } // "all" yoki "pdf"
+    var toolGroup by remember { mutableIntStateOf(0) }
     var importing by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var crash by remember { mutableStateOf<String?>(null) }
 
@@ -158,18 +166,8 @@ fun MainScreen(
         if (f.exists()) { crash = try { f.readText() } catch (e: Exception) { null }; f.delete() }
     }
 
-    val defaultTitle = stringResource(R.string.default_book_title)
-    val errImages = stringResource(R.string.err_images)
     val errPdf = stringResource(R.string.err_pdf)
 
-    val source = rememberPageSource { uris ->
-        scope.launch {
-            importing = 0 to uris.size
-            val p = repo.createProject(uris, app.settings.value.scanMode == ScanMode.SPREAD, defaultTitle) { d, t -> importing = d to t }
-            importing = null
-            if (p != null) onOpenProject(p.id) else toast(context, errImages)
-        }
-    }
     val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             importing = 0 to 1
@@ -186,15 +184,15 @@ fun MainScreen(
     }
 
     val tools = listOf(
-        Tool(AppIcon.SCAN, R.string.tool_scan, R.string.tool_scan_sub, 0) { showSource = true },
-        Tool(AppIcon.BOOK, R.string.src_bookcam, R.string.src_bookcam_hint, 0, onBookCam),
+        Tool(AppIcon.SCAN, R.string.tool_scan, R.string.tool_scan_sub, 0) { onCamera("doc") },
+        Tool(AppIcon.BOOK, R.string.src_bookcam, R.string.src_bookcam_hint, 0) { onCamera("book") },
         Tool(AppIcon.IDCARD, R.string.tool_idcard, R.string.tool_idcard_sub, 0) { onPdfOp("idcard") },
         Tool(AppIcon.QR, R.string.tool_qr, R.string.tool_qr_sub, 0) { onPdfOp("qr") },
         Tool(AppIcon.GALLERY, R.string.tool_images_pdf, R.string.tool_images_pdf_sub, 0) { onPdfOp("images") },
         Tool(AppIcon.OCR, R.string.tool_pdf_ocr, R.string.tool_pdf_ocr_sub, 0) { openPdf() },
-        Tool(AppIcon.WORD, R.string.new_word, R.string.new_word_sub, 1) { onNewDoc("docx") },
-        Tool(AppIcon.EXCEL, R.string.new_excel, R.string.new_excel_sub, 1) { onNewDoc("xlsx") },
-        Tool(AppIcon.PPT, R.string.new_ppt, R.string.new_ppt_sub, 1) { onNewDoc("pptx") },
+        Tool(AppIcon.WORD, R.string.new_word, R.string.new_word_sub, 1) { onNewDoc("docx", "") },
+        Tool(AppIcon.EXCEL, R.string.new_excel, R.string.new_excel_sub, 1) { onNewDoc("xlsx", "") },
+        Tool(AppIcon.PPT, R.string.new_ppt, R.string.new_ppt_sub, 1) { onNewDoc("pptx", "") },
         Tool(AppIcon.FOLDER, R.string.tool_open_doc, R.string.tool_open_doc_sub, 1) { openDoc() },
         Tool(AppIcon.SIGN, R.string.tool_sign, R.string.tool_sign_sub, 1, onSign),
         Tool(AppIcon.PAGES, R.string.pdf_pages, R.string.pdf_pages_sub, 1) { onPdfOp("pages") },
@@ -211,21 +209,59 @@ fun MainScreen(
         Tool(AppIcon.TXT, R.string.tool_pdf_txt, R.string.tool_pdf_txt_sub, 2) { onConvert("txt") },
     )
 
+    val defName = stringResource(R.string.new_doc_name)
+    val fail = stringResource(R.string.op_failed)
+    val create = CreateActions(
+        doc = onNewDoc,
+        txt = {
+            scope.launch {
+                val f = withContext(Dispatchers.IO) { try { app.exporter.uniqueFile(app.exporter.safeName(defName), "txt").also { it.writeText("") } } catch (_: Exception) { null } }
+                app.exporter.refreshFiles()
+                if (f != null) onEditDoc(android.net.Uri.fromFile(f)) else toast(context, fail)
+            }
+        },
+        scan = { onCamera("doc") },
+        imagesPdf = { onPdfOp("images") },
+        filePdf = { onPdfOp("convert") },
+    )
+    fun showTools(g: Int) { toolGroup = g; tab = 2 }
+
+    androidx.activity.compose.BackHandler(enabled = tab != 0) { tab = 0 }
     Box(Modifier.fillMaxSize()) {
         AnimatedContent(targetState = tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tab") { t ->
             when (t) {
                 0 -> HomeTab(
-                    onScan = { showSource = true }, onOpenProject = onOpenProject, onOpenDoc = onOpenDoc,
-                    onNewDoc = onNewDoc, onAllFiles = { tab = 1 },
+                    quick = listOf(
+                        Quick(AppIcon.SCAN, R.string.scanner) { onCamera("doc") },
+                        Quick(AppIcon.PDF, R.string.cat_pdf) { showTools(1) },
+                        Quick(AppIcon.WORD, R.string.q_document) { onNewDoc("docx", "") },
+                        Quick(AppIcon.EXCEL, R.string.q_sheet) { onNewDoc("xlsx", "") },
+                        Quick(AppIcon.PPT, R.string.q_slides) { onNewDoc("pptx", "") },
+                        Quick(AppIcon.CONVERT, R.string.q_convert) { onPdfOp("convert") },
+                        Quick(AppIcon.TEMPLATES, R.string.templates) { tab = 3 },
+                        Quick(AppIcon.MORE, R.string.cat_all) { showTools(0) },
+                    ),
+                    tools = tools, onOpenProject = onOpenProject, onOpenDoc = onOpenDoc, onPick = openDoc, onAllFiles = { tab = 1 }, onAllTools = { showTools(0) },
                 )
-                1 -> uz.kitobskaner.ui.files.FilesScreen(onOpen = onOpenDoc)
-                else -> ToolsTab(tools)
+                1 -> uz.kitobskaner.ui.files.FilesScreen(onOpen = onOpenDoc, bottomPadding = 170.dp)
+                3 -> CreateTab(create) { creating = "pdf" }
+                else -> ToolsTab(tools, toolGroup)
             }
         }
-        TabBar(tab, onTab = { tab = it }, onScan = { showSource = true }, onSettings = onSettings, modifier = Modifier.align(Alignment.BottomCenter))
+        if (tab == 1) Row(
+            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 16.dp, bottom = 84.dp)
+                .shadow(8.dp, RoundedCornerShape(50)).clip(RoundedCornerShape(50)).background(uz.kitobskaner.ui.theme.brandGradient)
+                .clickable { creating = "all" }.padding(start = 16.dp, end = 20.dp, top = 13.dp, bottom = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Add, null, tint = Color.White)
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.create), color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        }
+        TabBar(tab, onTab = { toolGroup = 0; tab = it }, onSettings = onSettings, modifier = Modifier.align(Alignment.BottomCenter))
     }
 
-    if (showSource) SourceSheet(source, onDismiss = { showSource = false }, onPdf = openPdf, onBookCam = onBookCam)
+    if (creating.isNotEmpty()) CreateSheet(create, creating == "pdf") { creating = "" }
     importing?.let { (d, t) -> ProgressDialog(stringResource(R.string.preparing_pages), if (t > 0) d.toFloat() / t else null, "$d / $t") }
     crash?.let { text ->
         AlertDialog(
@@ -248,26 +284,27 @@ fun MainScreen(
 // ---------------------------------------------------------------- pastki panel (iOS tab bar)
 
 @Composable
-private fun TabBar(tab: Int, onTab: (Int) -> Unit, onScan: () -> Unit, onSettings: () -> Unit, modifier: Modifier) {
+private fun TabBar(tab: Int, onTab: (Int) -> Unit, onSettings: () -> Unit, modifier: Modifier) {
     val brand = LocalBrand.current
-    Column(modifier.fillMaxWidth().background(if (brand.isDark) Color(0xF21A1C21) else Color(0xF7FFFFFF))) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
-        Row(Modifier.navigationBarsPadding().height(62.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            TabItem(Icons.Rounded.Home, stringResource(R.string.tab_home), tab == 0, Modifier.weight(1f)) { onTab(0) }
-            TabItem(Icons.Rounded.Folder, stringResource(R.string.tab_files), tab == 1, Modifier.weight(1f)) { onTab(1) }
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier
-                        .size(width = 52.dp, height = 40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .clickable(onClick = onScan),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.DocumentScanner, stringResource(R.string.tool_scan), tint = Color.White) }
+    Box(modifier.fillMaxWidth()) {
+        Column(
+            Modifier.padding(top = 14.dp).fillMaxWidth().shadow(12.dp, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                .background(if (brand.isDark) Color(0xFF1A1C21) else Color.White, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)),
+        ) {
+            Row(Modifier.navigationBarsPadding().height(62.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                TabItem(Icons.Rounded.Home, stringResource(R.string.tab_home), tab == 0, Modifier.weight(1f)) { onTab(0) }
+                TabItem(Icons.Rounded.Folder, stringResource(R.string.tab_files), tab == 1, Modifier.weight(1f)) { onTab(1) }
+                Spacer(Modifier.weight(1f))
+                TabItem(Icons.Rounded.GridView, stringResource(R.string.tab_tools), tab == 2, Modifier.weight(1f)) { onTab(2) }
+                TabItem(Icons.Rounded.Settings, stringResource(R.string.settings), false, Modifier.weight(1f), onSettings)
             }
-            TabItem(Icons.Rounded.GridView, stringResource(R.string.tab_tools), tab == 2, Modifier.weight(1f)) { onTab(2) }
-            TabItem(Icons.Rounded.Settings, stringResource(R.string.settings), false, Modifier.weight(1f), onSettings)
         }
+        val label = stringResource(R.string.create)
+        Box(
+            Modifier.align(Alignment.TopCenter).size(62.dp).shadow(8.dp, CircleShape, spotColor = Color(0xFF049A78)).clip(CircleShape)
+                .background(uz.kitobskaner.ui.theme.brandGradient).clickable { onTab(3) }.semantics { contentDescription = label },
+            contentAlignment = Alignment.Center,
+        ) { Image(painterResource(R.drawable.logo_mark), null, Modifier.size(36.dp)) }
     }
 }
 
@@ -287,34 +324,17 @@ private fun TabItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label
 
 private class DocEntry(val uri: android.net.Uri, val name: String, val time: Long, val size: Long, val fav: Boolean)
 
-private val categories = listOf(
-    R.string.cat_all to emptySet(),
-    R.string.cat_word to setOf("doc", "docx", "docm", "dotx", "rtf", "odt", "txt"),
-    R.string.cat_excel to setOf("xls", "xlsx", "xlsm", "csv", "ods"),
-    R.string.cat_ppt to setOf("ppt", "pptx", "ppsx", "pps", "odp"),
-    R.string.cat_pdf to setOf("pdf"),
-    R.string.cat_images to setOf("jpg", "jpeg", "png", "webp", "bmp", "gif", "heic"),
-    R.string.cat_other to setOf("*"),
-)
-private val knownExt = categories.flatMap { it.second }.toSet() - "*"
-
-private fun inCategory(name: String, cat: Int): Boolean {
-    val ext = name.substringAfterLast('.', "").lowercase()
-    val set = categories[cat].second
-    return when {
-        set.isEmpty() -> true
-        set.contains("*") -> ext !in knownExt
-        else -> ext in set
-    }
-}
+private class Quick(val icon: AppIcon, val title: Int, val act: () -> Unit)
 
 @Composable
 private fun HomeTab(
-    onScan: () -> Unit,
+    quick: List<Quick>,
+    tools: List<Tool>,
     onOpenProject: (String) -> Unit,
     onOpenDoc: (android.net.Uri) -> Unit,
-    onNewDoc: (String) -> Unit,
+    onPick: () -> Unit,
     onAllFiles: () -> Unit,
+    onAllTools: () -> Unit,
 ) {
     val app = App.instance
     val repo = app.repository
@@ -326,7 +346,6 @@ private fun HomeTab(
     var renameTarget by remember { mutableStateOf<Project?>(null) }
     var deleteTarget by remember { mutableStateOf<Project?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
-    var cat by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { app.exporter.refreshFiles() }
 
     // oxirgi ochilganlar + ilova hujjatlari (takrorlanmasdan)
@@ -337,92 +356,98 @@ private fun HomeTab(
         files.forEach { f -> val u = android.net.Uri.fromFile(f); if (seen.add(u.toString())) list += DocEntry(u, f.name, f.lastModified(), f.length(), false) }
         list.sortedByDescending { it.time }
     }
-    val shown = entries.filter { inCategory(it.name, cat) && (query.isBlank() || it.name.contains(query.trim(), true)) }
+    val q = query.trim()
+    // qidiruv: oxirgi hujjatlar va telefondagi fayllar (ruxsat berilgan bo'lsa)
+    var phone by remember { mutableStateOf<List<DocEntry>>(emptyList()) }
+    LaunchedEffect(q) {
+        if (q.length < 2) { phone = emptyList(); return@LaunchedEffect }
+        kotlinx.coroutines.delay(250)
+        phone = withContext(Dispatchers.IO) {
+            if (uz.kitobskaner.ui.files.FilesState.docs.isEmpty() && uz.kitobskaner.data.DeviceFiles.hasAccess(context)) uz.kitobskaner.ui.files.FilesState.docs = uz.kitobskaner.data.DeviceFiles.documents(context)
+            uz.kitobskaner.ui.files.FilesState.docs.filter { it.name.contains(q, true) }.take(100).map { DocEntry(android.net.Uri.fromFile(it), it.name, it.lastModified(), it.length(), false) }
+        }
+    }
+    val shown = if (q.isEmpty()) entries.take(8) else (entries.filter { it.name.contains(q, true) } + phone).distinctBy { it.uri.toString() }
+    val foundTools = if (q.isEmpty()) emptyList() else tools.filter { stringResource(it.title).contains(q, true) || stringResource(it.subtitle).contains(q, true) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 110.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Text(
-                stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 14.dp),
-            )
+            Row(Modifier.statusBarsPadding().padding(start = 18.dp, end = 14.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Image(painterResource(R.drawable.logo), null, Modifier.size(44.dp))
+                Spacer(Modifier.width(11.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        androidx.compose.ui.text.buildAnnotatedString {
+                            append("Qulay")
+                            pushStyle(androidx.compose.ui.text.SpanStyle(color = MaterialTheme.colorScheme.primary)); append("Ofis"); pop()
+                        },
+                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                    )
+                    Text(stringResource(R.string.app_slogan), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                IconButton(onClick = onPick) { Icon(Icons.Rounded.FolderOpen, stringResource(R.string.open_from_phone), tint = MaterialTheme.colorScheme.onSurface) }
+            }
         }
         item {
-            androidx.compose.material3.TextField(
-                value = query, onValueChange = { query = it }, singleLine = true,
-                placeholder = { Text(stringResource(R.string.search_documents)) },
-                leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, null) } },
-                shape = RoundedCornerShape(12.dp),
-                colors = androidx.compose.material3.TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                ),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            )
-        }
-        if (query.isBlank()) {
-            item { SectionTitle(stringResource(R.string.create_new)) }
-            item {
-                val actions = listOf(
-                    Triple(AppIcon.WORD, R.string.cat_word) { onNewDoc("docx") },
-                    Triple(AppIcon.EXCEL, R.string.cat_excel) { onNewDoc("xlsx") },
-                    Triple(AppIcon.PPT, R.string.cat_ppt) { onNewDoc("pptx") },
-                    Triple(AppIcon.SCAN, R.string.q_scan, onScan),
+            GlassCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth(), shape = RoundedCornerShape(26.dp)) {
+                androidx.compose.material3.TextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    placeholder = { Text(stringResource(R.string.search_all_hint), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                    trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, null) } },
+                    colors = androidx.compose.material3.TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                GlassCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
-                    Row(Modifier.padding(6.dp)) {
-                        actions.forEach { (icon, label, act) ->
-                            Column(
-                                Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable(onClick = act).padding(vertical = 10.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                AppIconView(icon, 34.dp)
-                                Spacer(Modifier.height(6.dp))
-                                Text(stringResource(label), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (q.isEmpty()) {
+            item { uz.kitobskaner.ui.files.SectionBar(stringResource(R.string.quick_tools), stringResource(R.string.see_all_short), onAllTools) }
+            item {
+                Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    quick.chunked(4).forEach { row ->
+                        Row {
+                            row.forEach { t ->
+                                Column(
+                                    Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable(onClick = t.act).padding(vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    AppIconView(t.icon, 56.dp)
+                                    Spacer(Modifier.height(7.dp))
+                                    Text(stringResource(t.title), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                         }
                     }
                 }
             }
-        }
-        item {
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(categories.size) { i ->
-                    val on = cat == i
-                    Text(
-                        stringResource(categories[i].first),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (on) Color.White else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
-                            .border(1.dp, if (on) Color.Transparent else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
-                            .clickable { cat = i }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                    )
+            item { uz.kitobskaner.ui.files.SectionBar(stringResource(R.string.recent_files), stringResource(R.string.see_all_long), onAllFiles) }
+        } else {
+            if (foundTools.isNotEmpty()) item {
+                ListCard(Modifier.padding(horizontal = 16.dp)) {
+                    foundTools.take(6).forEachIndexed { i, t ->
+                        if (i > 0) RowLine()
+                        PlaceRow(t.icon, stringResource(t.title), stringResource(t.subtitle), onClick = t.action)
+                    }
                 }
             }
-        }
-        item {
-            Row(Modifier.padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(if (query.isBlank()) R.string.recent_documents else R.string.search_results), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                TextButton(onClick = onAllFiles) { Text(stringResource(R.string.see_all)) }
-            }
+            item { SectionTitle(stringResource(R.string.search_results), shown.size.toString()) }
         }
         if (shown.isEmpty()) item {
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(R.string.no_recent_docs), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = onAllFiles, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.open_from_phone)) }
+                Text(stringResource(if (q.isEmpty()) R.string.no_recent_docs else R.string.nothing_found), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = onPick, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.open_from_phone)) }
             }
         }
-        items(shown.take(30), key = { "d" + it.uri }) { e -> DocRow(e, onOpenDoc) }
-        if (query.isBlank()) {
-            item { SectionTitle(stringResource(R.string.my_books), if (projects.isNotEmpty()) projects.size.toString() else null) }
-            if (projects.isEmpty()) item { Text(stringResource(R.string.no_books_hint), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp)) }
+        items(shown, key = { "d" + it.uri }) { e -> DocRow(e, onOpenDoc) }
+        if (q.isEmpty() && projects.isNotEmpty()) {
+            item { SectionTitle(stringResource(R.string.my_books), projects.size.toString()) }
             items(projects, key = { it.id }) { p ->
                 ProjectCard(p, onClick = { onOpenProject(p.id) }, onRename = { renameTarget = p }, onDelete = { deleteTarget = p })
             }
@@ -441,56 +466,13 @@ private fun HomeTab(
             stringResource(R.string.delete), destructive = true, onDismiss = { deleteTarget = null }
         ) { scope.launch { repo.delete(p.id) } }
     }
-    @Suppress("UNUSED_VARIABLE") val c = context
 }
 
 @Composable
 private fun SectionTitle(title: String, badge: String? = null) {
     Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, modifier = Modifier.weight(1f))
         if (badge != null) Text(badge, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-private val thumbCache = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(40)
-
-@Composable
-private fun DocThumb(uri: android.net.Uri, name: String) {
-    val context = LocalContext.current
-    val ext = name.substringAfterLast('.', "").lowercase()
-    val key = uri.toString()
-    var bmp by remember(key) { mutableStateOf(thumbCache.get(key)) }
-    Box(
-        Modifier.size(width = 40.dp, height = 48.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        when {
-            ext in setOf("jpg", "jpeg", "png", "webp", "bmp", "gif", "heic") ->
-                coil.compose.AsyncImage(uri, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            ext == "pdf" -> {
-                LaunchedEffect(key) {
-                    if (bmp == null) bmp = withContext(Dispatchers.IO) {
-                        try {
-                            context.contentResolver.openFileDescriptor(uri, "r")?.use { fd ->
-                                android.graphics.pdf.PdfRenderer(fd).use { r ->
-                                    r.openPage(0).use { p ->
-                                        val b = android.graphics.Bitmap.createBitmap(120, (120f * p.height / p.width).toInt().coerceAtLeast(1), android.graphics.Bitmap.Config.ARGB_8888)
-                                        b.eraseColor(android.graphics.Color.WHITE)
-                                        p.render(b, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                        b.asImageBitmap()
-                                    }
-                                }
-                            }
-                        } catch (_: Exception) { null }
-                    }?.also { thumbCache.put(key, it) }
-                }
-                val b = bmp
-                if (b != null) Image(b, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                else uz.kitobskaner.ui.files.TypeIcon(name, 30.dp)
-            }
-            else -> uz.kitobskaner.ui.files.TypeIcon(name, 30.dp)
-        }
     }
 }
 
@@ -500,24 +482,23 @@ private fun DocRow(e: DocEntry, onOpen: (android.net.Uri) -> Unit) {
     val context = LocalContext.current
     var m by remember { mutableStateOf(false) }
     val type = e.name.substringAfterLast('.', "").uppercase()
-    Box(Modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().clickable { onOpen(e.uri) }) {
-            Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                DocThumb(e.uri, e.name)
-                Spacer(Modifier.width(12.dp))
+    Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
+        GlassCard(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().clickable { onOpen(e.uri) }.padding(start = 12.dp, end = 4.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                uz.kitobskaner.ui.files.TypeIcon(e.name, 44.dp)
+                Spacer(Modifier.width(13.dp))
                 Column(Modifier.weight(1f)) {
                     Text(e.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        listOfNotNull(type.ifEmpty { null }, java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date(e.time)),
-                            if (e.size > 0) formatSize(e.size) else null).joinToString(" · "),
+listOfNotNull(type.ifEmpty { null }, if (e.size > 0) formatSize(e.size) else null, uz.kitobskaner.ui.files.niceDate(e.time)).joinToString(" • "),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                     )
                 }
                 if (e.fav) Icon(Icons.Rounded.Star, null, tint = Color(0xFFF59E0B), modifier = Modifier.size(18.dp))
-                IconButton(onClick = { m = true }) { Icon(Icons.Rounded.MoreVert, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                IconButton(onClick = { m = true }) { Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.more), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
-        DropdownMenu(expanded = m, onDismissRequest = { m = false }) {
+        Box(Modifier.align(Alignment.BottomEnd)) { DropdownMenu(expanded = m, onDismissRequest = { m = false }) {
             DropdownMenuItem(text = { Text(stringResource(R.string.open)) }, onClick = { m = false; onOpen(e.uri) })
             DropdownMenuItem(text = { Text(stringResource(if (e.fav) R.string.unfavorite else R.string.add_favorite)) }, onClick = { m = false; app.recents.setFav(e.uri, e.name, !e.fav) })
             DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, onClick = {
@@ -528,46 +509,25 @@ private fun DocRow(e: DocEntry, onOpen: (android.net.Uri) -> Unit) {
                 try { context.startActivity(android.content.Intent.createChooser(i, e.name)) } catch (_: Exception) {}
             })
             DropdownMenuItem(text = { Text(stringResource(R.string.remove_from_list)) }, onClick = { m = false; app.recents.remove(e.uri.toString()) })
-        }
-    }
-}
-
-@Composable
-fun StorageCard() {
-    val app = App.instance
-    val files by app.exporter.files.collectAsState()
-    val stat = remember { try { android.os.StatFs(app.filesDir.absolutePath) } catch (_: Exception) { null } }
-    val total = stat?.totalBytes ?: 0L
-    val free = stat?.availableBytes ?: 0L
-    val docs = files.sumOf { it.length() }
-    GlassCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.storage), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Text(stringResource(R.string.storage_free, formatSize(free)), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            androidx.compose.material3.LinearProgressIndicator(
-                progress = { if (total > 0) (1f - free.toFloat() / total).coerceIn(0f, 1f) else 0f },
-                modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-            )
-            Text(stringResource(R.string.storage_docs, files.size, formatSize(docs)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        } }
     }
 }
 
 // ---------------------------------------------------------------- Asboblar
 
 @Composable
-private fun ToolsTab(tools: List<Tool>) {
+private fun ToolsTab(tools: List<Tool>, start: Int) {
+    // sarlavha + har guruh uchun ikki element
+    val state = androidx.compose.foundation.lazy.rememberLazyListState(if (start > 0) 1 + start * 2 else 0)
     val groups = listOf(R.string.sec_scan, R.string.sec_pdf, R.string.sec_convert)
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 110.dp),
+        state = state,
+        modifier = Modifier.fillMaxSize().statusBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Text(stringResource(R.string.tab_tools), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.statusBarsPadding().padding(start = 4.dp, top = 14.dp))
+            Text(stringResource(R.string.tab_tools), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 4.dp, top = 12.dp))
         }
         groups.forEachIndexed { g, title ->
             item { Text(stringResource(title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 8.dp)) }
