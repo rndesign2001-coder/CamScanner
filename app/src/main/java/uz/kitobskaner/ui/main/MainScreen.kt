@@ -258,7 +258,7 @@ fun MainScreen(
             Spacer(Modifier.width(6.dp))
             Text(stringResource(R.string.create), color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         }
-        TabBar(tab, onTab = { toolGroup = 0; tab = it }, onSettings = onSettings, modifier = Modifier.align(Alignment.BottomCenter))
+        TabBar(tab, onTab = { toolGroup = 0; tab = it }, onScan = { onCamera("doc") }, onSettings = onSettings, modifier = Modifier.align(Alignment.BottomCenter))
     }
 
     if (creating.isNotEmpty()) CreateSheet(create, creating == "pdf") { creating = "" }
@@ -284,7 +284,7 @@ fun MainScreen(
 // ---------------------------------------------------------------- pastki panel (iOS tab bar)
 
 @Composable
-private fun TabBar(tab: Int, onTab: (Int) -> Unit, onSettings: () -> Unit, modifier: Modifier) {
+private fun TabBar(tab: Int, onTab: (Int) -> Unit, onScan: () -> Unit, onSettings: () -> Unit, modifier: Modifier) {
     val brand = LocalBrand.current
     Box(modifier.fillMaxWidth()) {
         Column(
@@ -299,12 +299,12 @@ private fun TabBar(tab: Int, onTab: (Int) -> Unit, onSettings: () -> Unit, modif
                 TabItem(Icons.Rounded.Settings, stringResource(R.string.settings), false, Modifier.weight(1f), onSettings)
             }
         }
-        val label = stringResource(R.string.create)
+        val label = stringResource(R.string.tool_scan)
         Box(
             Modifier.align(Alignment.TopCenter).size(62.dp).shadow(8.dp, CircleShape, spotColor = Color(0xFF049A78)).clip(CircleShape)
-                .background(uz.kitobskaner.ui.theme.brandGradient).clickable { onTab(3) }.semantics { contentDescription = label },
+                .background(uz.kitobskaner.ui.theme.brandGradient).clickable(onClick = onScan).semantics { contentDescription = label },
             contentAlignment = Alignment.Center,
-        ) { Image(painterResource(R.drawable.logo_mark), null, Modifier.size(36.dp)) }
+        ) { Image(painterResource(R.drawable.logo_mark), null, Modifier.offset(x = 1.5.dp).size(36.dp)) /* ✓ o'ngga chiqib turadi — ko'zga markazda ko'rinishi uchun */ }
     }
 }
 

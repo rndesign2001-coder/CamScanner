@@ -134,7 +134,7 @@ class ScreensTest {
     @Test
     fun createSheet() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        rule.onNodeWithContentDescription("Yaratish").performClick(); waitText("Shablonlar"); shot("40_create_tab")
+        tap("Shablonlar"); waitText("Yangi fayl yarating"); shot("40_create_tab")
         tap("Fayllar"); waitText("Yaratish"); tap("Yaratish"); waitText("Nima yaratamiz?"); Thread.sleep(500); shot("41_create_sheet")
         tap("PDF", last = true); waitText("PDF qanday yaratilsin?"); waitText("Rasmlardan PDF"); shot("42_create_pdf")
         scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
@@ -150,7 +150,7 @@ class ScreensTest {
     @Test
     fun resumeAndScanner() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        rule.onNodeWithContentDescription("Yaratish").performClick()
+        tap("Shablonlar"); waitText("Yangi fayl yarating")
         tap("Rezyume"); waitText("Yangi hujjat"); shot("44_resume"); tap("Yaratish")
         val dir = App.instance.exporter.exportsDir
         rule.waitUntil(20000) { dir.listFiles()?.any { it.name == "Rezyume.docx" } == true }
@@ -158,7 +158,7 @@ class ScreensTest {
         scenario.close()
         scenario = ActivityScenario.launch(MainActivity::class.java)
         waitText("Rezyume.docx"); shot("45_home_recent")
-        tap("Skaner"); waitText("Hujjatni ramkaga joylashtiring"); shot("46_scanner")
+        rule.onNodeWithContentDescription("Skanerlash").performClick(); waitText("Hujjatni ramkaga joylashtiring"); shot("46_scanner")
         tap("Kitob"); waitText("Avtokadr: yoqiq"); shot("47_scanner_book")
         scenario.close()
     }
