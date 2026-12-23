@@ -230,7 +230,7 @@ class ScreensTest {
         waitText("Rasmdan ajratish"); shot("51_sign"); tap("Rasmdan ajratish")
         tap("Galereya"); answer(photo)
         waitText("Imzoni ajratish"); shot("52_region"); tap("Imzoni ajratish")
-        waitText("O‘chirg‘ich"); Thread.sleep(1500); shot("53_extracted")
+        rule.waitUntil(20000) { rule.onAllNodes(androidx.compose.ui.test.hasText("Saqlash").and(androidx.compose.ui.test.isEnabled())).fetchSemanticsNodes().isNotEmpty() }; shot("53_extracted")
         tap("Saqlash")
         rule.waitUntil(20000) { App.instance.signatures.items.value.isNotEmpty() }
         waitText("Hujjatga imzo/muhr qo‘yish"); shot("54_library"); tap("Hujjatga imzo/muhr qo‘yish"); answer(photo)
@@ -274,6 +274,13 @@ class ScreensTest {
             uz.kitobskaner.pdf.PdfEdit.stamp(app, android.net.Uri.fromFile(src), m, null, wm)
             // shaffoflik PDF'ning o'ziga yozilgan
             com.tom_roush.pdfbox.pdmodel.PDDocument.load(wm).use { d -> val r = d.getPage(0).resources; assertTrue(r.extGStateNames.any { r.getExtGState(it).nonStrokingAlphaConstant == .5f }) }
+            // rasm ranglari almashmagan (qizil — qizil)
+            if (m.image != null) com.tom_roush.pdfbox.pdmodel.PDDocument.load(wm).use { d ->
+                val r = d.getPage(0).resources
+                val im = r.xObjectNames.map { r.getXObject(it) }.filterIsInstance<com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject>().first()
+                val raw = im.createInputStream().use { it.readBytes() }
+                assertTrue("rang ${raw.take(6)} ${im.colorSpace.name}", raw[0] == (-1).toByte() && raw[1] == 0.toByte() && raw[2] == 0.toByte())
+            }
             val real = page(wm, 0)
             // jonli ko'rinish PDF'dagi bilan mos
             val prev = Bitmap.createBitmap(real.width, real.height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
