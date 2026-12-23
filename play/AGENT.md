@@ -339,8 +339,8 @@ QulayOfis telefondagi hujjatlarni skanerlaydi, ochadi, tahrirlaydi va imzolaydi.
 
 | Turi | Formatlar |
 |---|---|
-| Ochish va tahrirlash | DOCX, XLSX, PPTX |
-| Faqat ko‘rish | DOC, XLS, PPT, PPSX, ODT, ODS, ODP, RTF, CSV, TXT, HTML, EPUB |
+| Ochish va tahrirlash | DOCX, XLSX, PPTX, PPSX |
+| Faqat ko‘rish | DOC, XLS, PPT, ODT, ODS, ODP, RTF, CSV, TXT, HTML, EPUB |
 | PDF | Ko‘rish, belgilash, sahifalar bilan ishlash. Ichidagi matn to‘g‘ridan-to‘g‘ri tahrirlanmaydi |
 
 300 MB dan katta fayl va parolli Word, Excel, PowerPoint fayllari ochilmaydi. Parolli PDF parol kiritilsa ochiladi.
