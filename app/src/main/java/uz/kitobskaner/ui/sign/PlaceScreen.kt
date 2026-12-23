@@ -199,31 +199,21 @@ fun PlaceScreen(src: Uri, onBack: () -> Unit, onDone: (File) -> Unit, onExtract:
     var busy by remember { mutableStateOf(false) }
     val name = remember(src) { PdfTools.displayName(context, src) }
 
-    val renderer = remember(src) {
-        try {
-            val fd: ParcelFileDescriptor? = context.contentResolver.openFileDescriptor(src, "r")
-            fd?.let { it to PdfRenderer(it) }
-        } catch (e: Exception) {
-            null
-        }
+    var pages by remember(src) { mutableStateOf<uz.kitobskaner.pdf.PdfPages?>(null) }
+    var failed by remember(src) { mutableStateOf(false) }
+    DisposableEffect(src) {
+        var gone = false
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        Thread {
+            val p = uz.kitobskaner.pdf.PdfPages.open(context, src)
+            main.post { if (gone) p?.close() else { pages = p; pageCount = p?.count ?: 0; failed = p == null } }
+        }.start()
+        onDispose { gone = true; pages?.let { p -> Thread { p.close() }.start() } }
     }
-    DisposableEffect(renderer) { onDispose { renderer?.let { (fd, r) -> synchronized(r) { r.close(); fd.close() } } } }
-    LaunchedEffect(renderer) { pageCount = renderer?.second?.pageCount ?: 0 }
-    LaunchedEffect(renderer, pageIndex) {
-        val r = renderer?.second ?: return@LaunchedEffect
-        pageBmp = withContext(Dispatchers.IO) {
-            try {
-                synchronized(r) {
-                    r.openPage(pageIndex).use { p ->
-                        val k = 1400f / p.width
-                        val b = Bitmap.createBitmap(1400, (p.height * k).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-                        b.eraseColor(android.graphics.Color.WHITE)
-                        p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        b.asImageBitmap()
-                    }
-                }
-            } catch (_: IllegalStateException) { null } // ekran yopilgan
-        }
+    LaunchedEffect(pages, pageIndex) {
+        val p = pages ?: return@LaunchedEffect
+        val b = withContext(Dispatchers.IO) { p.render(pageIndex.coerceIn(0, p.count - 1), 1400) }
+        if (b == null) failed = true else pageBmp = b.asImageBitmap()
     }
     val err = stringResource(R.string.error)
     val signedSuffix = stringResource(R.string.signed_suffix)
@@ -288,7 +278,7 @@ fun PlaceScreen(src: Uri, onBack: () -> Unit, onDone: (File) -> Unit, onExtract:
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
             val bmp = pageBmp
-            if (renderer == null) Text(stringResource(R.string.err_pdf))
+            if (failed) Text(stringResource(R.string.err_pdf))
             else if (bmp == null) CircularProgressIndicator()
             else BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
                 val aspect = bmp.width.toFloat() / bmp.height

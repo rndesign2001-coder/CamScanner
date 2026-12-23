@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.ParcelFileDescriptor
+import com.tom_roush.pdfbox.pdmodel.PDDocument
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uz.kitobskaner.data.DeviceFiles
@@ -57,17 +59,54 @@ object PdfSource {
 
     /** Birinchi sahifa rasmi (ko'rinish uchun). */
     suspend fun firstPage(context: Context, uri: Uri, width: Int): Bitmap? = withContext(Dispatchers.IO) {
-        try {
-            context.contentResolver.openFileDescriptor(uri, "r")?.use { fd ->
-                PdfRenderer(fd).use { r ->
-                    r.openPage(0).use { p ->
-                        Bitmap.createBitmap(width, (width.toFloat() * p.height / p.width).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888).also {
-                            it.eraseColor(android.graphics.Color.WHITE)
-                            p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        }
-                    }
+        PdfPages.open(context, uri)?.use { it.render(0, width) }
+    }
+}
+
+/** Sahifalarni rasmga aylantirish: tizim vositasi bilan, u ocholmagan faylda — PDFBox bilan. */
+class PdfPages private constructor(private val fd: ParcelFileDescriptor?, private val sys: PdfRenderer?, private val box: PDDocument?) : java.io.Closeable {
+    private var closed = false
+    val count: Int = sys?.pageCount ?: box?.numberOfPages ?: 0
+
+    @Synchronized
+    fun render(i: Int, width: Int): Bitmap? {
+        if (closed || i !in 0 until count) return null
+        return try {
+            if (sys != null) sys.openPage(i).use { p ->
+                Bitmap.createBitmap(width, (width.toFloat() * p.height / p.width).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888).also {
+                    it.eraseColor(android.graphics.Color.WHITE)
+                    p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 }
+            } else {
+                val page = box!!.getPage(i)
+                val w = if (page.rotation % 180 == 0) page.cropBox.width else page.cropBox.height
+                com.tom_roush.pdfbox.rendering.PDFRenderer(box).renderImage(i, width / w)
             }
         } catch (_: Exception) { null }
+    }
+
+    @Synchronized
+    override fun close() {
+        if (closed) return
+        closed = true
+        try { sys?.close(); fd?.close(); box?.close() } catch (_: Exception) {}
+    }
+
+    companion object {
+        fun open(context: Context, uri: Uri): PdfPages? {
+            var fd: ParcelFileDescriptor? = null
+            try {
+                fd = context.contentResolver.openFileDescriptor(uri, "r")
+                val r = PdfRenderer(fd!!)
+                if (r.pageCount > 0) return PdfPages(fd, r, null)
+                r.close()
+            } catch (_: Exception) {
+            }
+            try { fd?.close() } catch (_: Exception) {}
+            return try {
+                com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(context.applicationContext)
+                context.contentResolver.openInputStream(uri)!!.use { PDDocument.load(it) }.let { d -> if (d.numberOfPages > 0) PdfPages(null, null, d) else { d.close(); null } }
+            } catch (_: Exception) { null }
+        }
     }
 }

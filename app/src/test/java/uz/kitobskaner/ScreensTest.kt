@@ -234,7 +234,11 @@ class ScreensTest {
         tap("Saqlash")
         rule.waitUntil(20000) { rule.waitForIdle(); App.instance.signatures.items.value.isNotEmpty() }
         waitText("Hujjatga imzo/muhr qo‘yish"); shot("54_library"); tap("Hujjatga imzo/muhr qo‘yish"); answer(photo)
-        waitText("Sana"); Thread.sleep(1500); tap("Sana"); waitText("Qo‘shish"); tap("Qo‘shish"); Thread.sleep(500); shot("55_place")
+        waitText("1 / 1"); tap("Sana"); waitText("Qo‘shish"); tap("Qo‘shish"); Thread.sleep(500); shot("55_place")
+        tap("Saqlash")
+        val dir = App.instance.exporter.exportsDir
+        rule.waitUntil(20000) { rule.waitForIdle(); dir.listFiles()?.any { it.name.endsWith("(imzolangan).pdf") } == true }
+        waitText("(imzolangan).pdf", true); shot("57_signed")
         scenario.close()
     }
 
