@@ -111,21 +111,34 @@ object PageAdjust {
         val lum = IntArray(px.size) { val c = px[it]; ((c shr 16 and 255) * 299 + (c shr 8 and 255) * 587 + (c and 255) * 114) / 1000 }
         val hist = IntArray(256).also { hh -> lum.forEach { hh[it]++ } }
         val th = ImageProcessing.otsu(hist)
-        var cnt = 0
-        val sums = ArrayList<IntArray>()
-        for (y in 0 until h) for (x in 0 until w) if (lum[y * w + x] > th) { cnt++; sums += intArrayOf(x, y) }
-        if (cnt < w * h * 0.15 || cnt > w * h * 0.97) return floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f)
-        // ekstremumlarni shovqindan himoya qilish uchun 0.3% ichidan
-        fun pick(key: (IntArray) -> Int, low: Boolean): IntArray {
-            val sorted = sums.sortedBy(key)
-            val k = (sorted.size * 0.003).toInt()
-            return if (low) sorted[k] else sorted[sorted.size - 1 - k]
+        // eng katta yaxlit yorug' soha — varaq (alohida yorug' dog'lar burchaklarni siljitmaydi)
+        val seen = BooleanArray(lum.size)
+        val stack = IntArray(lum.size)
+        var best = 0
+        var c = IntArray(8)
+        for (s0 in lum.indices) {
+            if (seen[s0] || lum[s0] <= th) continue
+            var top = 0; var n = 0
+            stack[top++] = s0; seen[s0] = true
+            // [tl, tr, br, bl] burchaklarning indekslari
+            var tl = s0; var tr = s0; var br = s0; var bl = s0
+            while (top > 0) {
+                val i = stack[--top]; n++
+                val x = i % w; val y = i / w
+                if (x + y < tl % w + tl / w) tl = i
+                if (x + y > br % w + br / w) br = i
+                if (x - y > tr % w - tr / w) tr = i
+                if (x - y < bl % w - bl / w) bl = i
+                if (x > 0 && !seen[i - 1] && lum[i - 1] > th) { seen[i - 1] = true; stack[top++] = i - 1 }
+                if (x < w - 1 && !seen[i + 1] && lum[i + 1] > th) { seen[i + 1] = true; stack[top++] = i + 1 }
+                if (y > 0 && !seen[i - w] && lum[i - w] > th) { seen[i - w] = true; stack[top++] = i - w }
+                if (y < h - 1 && !seen[i + w] && lum[i + w] > th) { seen[i + w] = true; stack[top++] = i + w }
+            }
+            if (n > best) { best = n; c = intArrayOf(tl % w, tl / w, tr % w, tr / w, br % w, br / w, bl % w, bl / w) }
         }
-        val tl = pick({ it[0] + it[1] }, true)
-        val br = pick({ it[0] + it[1] }, false)
-        val tr = pick({ it[0] - it[1] }, false)
-        val bl = pick({ it[0] - it[1] }, true)
+        val all = lum.count { it > th }
+        if (best < w * h * 0.15 || all > w * h * 0.97) return floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f)
         val fw = (w - 1).toFloat(); val fh = (h - 1).toFloat()
-        return floatArrayOf(tl[0] / fw, tl[1] / fh, tr[0] / fw, tr[1] / fh, br[0] / fw, br[1] / fh, bl[0] / fw, bl[1] / fh)
+        return FloatArray(8) { c[it] / if (it % 2 == 0) fw else fh }
     }
 }
