@@ -187,15 +187,15 @@ fun NewDocScreen(startKind: String, onBack: () -> Unit, onCreated: (Uri) -> Unit
             }
             // ko'rinish
             Box(
-                Modifier.fillMaxWidth().height(236.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)),
+                Modifier.fillMaxWidth().height(184.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 if (kind == "pptx") {
                     val s = NewDoc.Slide.valueOf(slide)
-                    PagePreview(s.cx / 36000.0, s.cy / 36000.0, null, false, 204.dp) { _, _ -> }
+                    PagePreview(s.cx / 36000.0, s.cy / 36000.0, null, false, 160.dp) { _, _ -> }
                 } else {
                     val p = spec.paper ?: Paper.A4
-                    PagePreview(if (spec.landscape) p.h else p.w, if (spec.landscape) p.w else p.h, spec.margins, spec.numbers == true, 212.dp) { o, a -> if (tpl != null) sketch(tpl, o, a) }
+                    PagePreview(if (spec.landscape) p.h else p.w, if (spec.landscape) p.w else p.h, spec.margins, spec.numbers == true, 162.dp) { o, a -> if (tpl != null) sketch(tpl, o, a) }
                 }
             }
             OutlinedTextField(

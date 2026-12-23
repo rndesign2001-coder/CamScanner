@@ -502,7 +502,7 @@
     <string name="app_documents">QulayOfis hujjatlari</string>
     <string name="app_documents_sub">Ilovada yaratilgan va saqlangan fayllar</string>
     <string name="device_folder">Qurilma papkasi</string>
-    <string name="add_device_folder">Papka qo‘shish (Yuklamalar, Hujjatlar...)</string>
+    <string name="add_device_folder">Boshqa papka qo‘shish</string>
     <string name="add_device_folder_sub">Telefon xotirasidagi papkaga ruxsat berish</string>
     <string name="favorites">Sevimlilar</string>
     <string name="no_favorites">Sevimli fayllar yo‘q. Fayl menyusidan “Sevimlilarga qo‘shish”ni tanlang.</string>

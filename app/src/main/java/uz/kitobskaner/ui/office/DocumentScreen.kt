@@ -1469,7 +1469,7 @@ private fun EditToolbar(
         Fmt.PPTX -> listOf(R.string.tab_home, R.string.tab_insert, R.string.tab_slide)
         else -> emptyList()
     }
-    Surface(tonalElevation = 6.dp, shadowElevation = 12.dp, color = MaterialTheme.colorScheme.surface) {
+    Surface(border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth()) {
             val hint = when {
                 kind == Fmt.XLSX -> stringResource(R.string.xlsx_hint)
@@ -1969,7 +1969,7 @@ private fun XlsxToolbar(
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf<String?>(null) }
-    Surface(tonalElevation = 6.dp, shadowElevation = 12.dp, color = MaterialTheme.colorScheme.surface) {
+    Surface(border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth()) {
             Text(
                 stringResource(R.string.xlsx_hint), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

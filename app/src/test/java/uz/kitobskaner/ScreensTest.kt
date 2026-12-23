@@ -61,8 +61,8 @@ class ScreensTest {
         waitText("Word"); shot("01_home")
         tap("Word"); waitText("Yaratish"); shot("02_new_word")
         tap("Albom (yotiq)"); scrollTap("Ariza"); shot("03_new_word_land")
-        rule.onAllNodesWithText("Tor").onFirst().performScrollTo(); shot("04_new_word_more")
-        rule.onAllNodesWithText("2.0").onFirst().performScrollTo(); shot("05_new_word_end")
+        rule.onAllNodesWithText("Sahifa raqamlari", substring = true).onFirst().performScrollTo(); shot("04_new_word_more")
+        rule.onAllNodesWithText("Yo‘nalish, qog‘oz", substring = true).onFirst().performScrollTo(); shot("05_new_word_end")
         tap("Yaratish")
         val dir = App.instance.exporter.exportsDir
         rule.waitUntil(20000) { dir.listFiles()?.any { it.name == "Ariza.docx" } == true }
@@ -70,7 +70,9 @@ class ScreensTest {
         assertTrue(spec.landscape)
         waitText("Ariza.docx"); Thread.sleep(1500); shot("06_editor_word")
         // tahrirda sahifa sozlamalari
-        tap("Sahifa"); shot("07_ribbon")
+        tap("Maket"); shot("07_ribbon")
+        rule.onAllNodesWithText("Sahifa sozlamalari").onFirst().performScrollTo().performClick()
+        waitText("Albom (yotiq)"); waitText("Qo‘llash")
         scenario.close()
     }
 
@@ -115,6 +117,9 @@ class ScreensTest {
         assertTrue(rule.onAllNodesWithText("Buyruq 12.docx").fetchSemanticsNodes().isNotEmpty())
         scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         waitText("Buyruqlar", true); shot("34_back_same_folder")
+        scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        // PDF deb nomlangan, lekin PDF bo'lmagan fayl — ilova yopilmaydi, sababi ko'rsatiladi
+        tap("buzilgan.pdf"); Thread.sleep(1500); shot("35_bad_pdf")
         scenario.close()
     }
 }

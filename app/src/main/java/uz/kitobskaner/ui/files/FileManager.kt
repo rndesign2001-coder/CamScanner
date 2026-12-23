@@ -360,7 +360,7 @@ fun FilesScreen(onOpen: (Uri) -> Unit, bottomPadding: Dp = 110.dp) {
 
     Column(Modifier.fillMaxSize()) {
         // sarlavha
-        Row(Modifier.statusBarsPadding().padding(start = 8.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.statusBarsPadding().padding(start = 8.dp, end = 8.dp, top = 6.dp).height(52.dp), verticalAlignment = Alignment.CenterVertically) {
             if (cur != null) IconButton(onClick = { up() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null) }
             Column(Modifier.weight(1f).padding(start = if (cur == null) 12.dp else 0.dp)) {
                 Text(cur?.name ?: stringResource(R.string.tab_files), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -501,7 +501,7 @@
     <string name="app_documents">QulayOfis documents</string>
     <string name="app_documents_sub">Files created in the app</string>
     <string name="device_folder">Device folder</string>
-    <string name="add_device_folder">Add folder (Downloads, Documents...)</string>
+    <string name="add_device_folder">Add another folder</string>
     <string name="add_device_folder_sub">Grant access to a device folder</string>
     <string name="favorites">Favorites</string>
     <string name="no_favorites">No favorites yet.</string>

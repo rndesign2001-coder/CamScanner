@@ -501,7 +501,7 @@
     <string name="app_documents">Документы QulayOfis</string>
     <string name="app_documents_sub">Файлы, созданные в приложении</string>
     <string name="device_folder">Папка устройства</string>
-    <string name="add_device_folder">Добавить папку (Загрузки, Документы...)</string>
+    <string name="add_device_folder">Добавить другую папку</string>
     <string name="add_device_folder_sub">Предоставить доступ к папке</string>
     <string name="favorites">Избранное</string>
     <string name="no_favorites">Нет избранного.</string>
