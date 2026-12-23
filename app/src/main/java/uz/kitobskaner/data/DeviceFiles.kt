@@ -28,7 +28,7 @@ object DeviceFiles {
 
     /** Android 11+: "Barcha fayllarga kirish"; undan oldin oddiy xotira ruxsati. */
     fun hasAccess(c: Context): Boolean =
-        if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+        if (Build.VERSION.SDK_INT >= 30) try { Environment.isExternalStorageManager() } catch (_: Exception) { false }
         else ContextCompat.checkSelfPermission(c, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 
     /** Android 11+ uchun tizim sozlamalari oynasi (birinchisi ishlamasa, umumiy ro'yxat). */
