@@ -234,12 +234,28 @@ class ScreensTest {
         tap("Saqlash")
         rule.waitUntil(20000) { rule.waitForIdle(); App.instance.signatures.items.value.isNotEmpty() }
         waitText("Hujjatga imzo/muhr qo‘yish"); shot("54_library"); tap("Hujjatga imzo/muhr qo‘yish"); answer(photo)
-        waitText("1 / 1"); tap("Sana"); waitText("Qo‘shish"); tap("Qo‘shish"); Thread.sleep(500); shot("55_place")
+        waitText("1 / 1"); tap("Sana"); shot("55_place_date")
+        scenario.onActivity { }
+        rule.waitUntil(20000) { rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Imzo")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Imzo")).onFirst().performClick(); shot("55_place")
         tap("Saqlash")
         val dir = App.instance.exporter.exportsDir
         rule.waitUntil(20000) { rule.waitForIdle(); dir.listFiles()?.any { it.name.endsWith("(imzolangan).pdf") } == true }
         waitText("(imzolangan).pdf", true); shot("57_signed")
         scenario.close()
+    }
+
+    /** Muhit tekshiruvi: oddiy dialog ichidagi matn maydoni ham "tinchlanmaydi"mi. */
+    @Test
+    fun plainDialogProbe() {
+        val sc = ActivityScenario.launch(MainActivity::class.java)
+        sc.onActivity { a -> a.setContentView(androidx.compose.ui.platform.ComposeView(a).apply { setContent {
+            androidx.compose.material3.AlertDialog({}, { androidx.compose.material3.Text("OK") }, text = { androidx.compose.material3.OutlinedTextField("", {}) }) } }) }
+        val r = runCatching { rule.waitForIdle() }
+        println("PROBE dialog: " + (r.exceptionOrNull()?.javaClass?.simpleName ?: "idle"))
+        File("build/shots").mkdirs(); File("build/probe.txt").writeText(r.toString())
+        assertTrue("PROBE $r".take(200), r.isSuccess)
+        sc.close()
     }
 
     private fun blankPdf(n: Int): File {

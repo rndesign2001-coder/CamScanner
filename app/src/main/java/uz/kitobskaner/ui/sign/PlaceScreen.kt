@@ -217,6 +217,12 @@ fun PlaceScreen(src: Uri, onBack: () -> Unit, onDone: (File) -> Unit, onExtract:
     }
     val err = stringResource(R.string.error)
     val signedSuffix = stringResource(R.string.signed_suffix)
+    fun addText(t: String, rgb: Int) {
+        val f = textStamp(context, t, rgb)
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeFile(f.path, o)
+        val a = o.outWidth.toFloat() / o.outHeight
+        val p = Placed(f, a, pageIndex); p.w = (a * .035f).coerceIn(.06f, .9f); placed += p; selected = p
+    }
     fun add(f: File, aspect: Float, w: Float) { val p = Placed(f, aspect, pageIndex); p.w = w; placed += p; selected = p }
 
     Scaffold(
@@ -245,10 +251,10 @@ fun PlaceScreen(src: Uri, onBack: () -> Unit, onDone: (File) -> Unit, onExtract:
                     items(items, key = { it.absolutePath }) { f ->
                         val bmp = rememberFileBitmap(f)
                         GlassCard(modifier = Modifier.size(width = 92.dp, height = 60.dp), onClick = { bmp?.let { add(f, it.width.toFloat() / it.height, if (app.signatures.isStamp(f)) .24f else .3f) } }) {
-                            if (bmp != null) Image(bmp, null, Modifier.fillMaxSize().background(Color.White).padding(6.dp), contentScale = ContentScale.Fit)
+                            if (bmp != null) Image(bmp, stringResource(if (app.signatures.isStamp(f)) R.string.sign_kind_stamp else R.string.sign_kind_sign), Modifier.fillMaxSize().background(Color.White).padding(6.dp), contentScale = ContentScale.Fit)
                         }
                     }
-                    item { AddTile(Icons.Rounded.Today, stringResource(R.string.add_date)) { textDialog = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.US).format(java.util.Date()) } }
+                    item { AddTile(Icons.Rounded.Today, stringResource(R.string.add_date)) { addText(java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.US).format(java.util.Date()), 0xFF1834A8.toInt()) } }
                     item { AddTile(Icons.Rounded.TextFields, stringResource(R.string.add_text)) { textDialog = "" } }
                     item { AddTile(Icons.Rounded.CameraAlt, stringResource(R.string.sign_new_photo), onExtract) }
                     item { AddTile(Icons.Rounded.Draw, stringResource(R.string.sign_new_draw), onDraw) }
@@ -338,10 +344,7 @@ fun PlaceScreen(src: Uri, onBack: () -> Unit, onDone: (File) -> Unit, onExtract:
             },
             confirmButton = {
                 TextButton(enabled = t.isNotBlank(), onClick = {
-                    val f = textStamp(context, t.trim(), if (blue) 0xFF1834A8.toInt() else 0xFF121216.toInt())
-                    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeFile(f.path, o)
-                    val a = o.outWidth.toFloat() / o.outHeight
-                    add(f, a, (a * .035f).coerceIn(.06f, .9f))
+                    addText(t.trim(), if (blue) 0xFF1834A8.toInt() else 0xFF121216.toInt())
                     textDialog = null
                 }) { Text(stringResource(R.string.add)) }
             },
