@@ -209,6 +209,7 @@ fun SettingsScreen(onBack: () -> Unit, onLanguageChanged: () -> Unit, onSignatur
                     Text(stringResource(R.string.settings_apply_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            item { LegalGroup() }
             item { About() }
         }
     }

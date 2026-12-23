@@ -28,8 +28,8 @@ Har bir push'da GitHub Actions APK yig'adi:
 ## O'zingiz yig'ish
 
 ```bash
-./gradlew assembleRelease
-# app/build/outputs/apk/release/app-release.apk
+./gradlew assembleDirectRelease
+# app/build/outputs/apk/direct/release/app-direct-release.apk
 ```
 
 Yig'ish vaqtida Tesseract modellari (`eng`, `rus`, `uzb`, `uzb_cyrl` — `tessdata_best`) avtomatik yuklab olinadi va APK ichiga joylanadi.

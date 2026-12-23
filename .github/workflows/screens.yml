@@ -36,7 +36,7 @@ jobs:
       - name: Test
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon testDebugUnitTest
+          ./gradlew --no-daemon testDirectDebugUnitTest testPlayDebugUnitTest --continue
       - name: Suratlar (jurnalga)
         if: always()
         run: |

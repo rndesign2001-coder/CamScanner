@@ -1,0 +1,30 @@
+Apache License 2.0
+• AndroidX, Jetpack Compose, CameraX, WorkManager — The Android Open Source Project
+• Kotlin, kotlinx.coroutines, kotlinx.serialization — JetBrains s.r.o.
+• PdfBox-Android — Tom Roush; Apache PDFBox — The Apache Software Foundation
+• Tesseract OCR va tessdata_best — Google Inc. va mualliflar
+• Tesseract4Android — Adaptech s.r.o., Robert Theis
+• Coil — Coil Contributors
+• ZXing — ZXing authors
+https://www.apache.org/licenses/LICENSE-2.0
+
+BSD
+• Leptonica — Copyright (C) 2001-2020 Leptonica (BSD 2-Clause)
+
+libpng / IJG
+• libpng — The PNG Reference Library Authors
+• libjpeg — This software is based in part on the work of the Independent JPEG Group
+
+MIT
+• python-pptx (shablon) — Copyright (c) 2013 Steve Canny
+
+SIL Open Font License 1.1
+• Noto Sans, Noto Serif — Google
+• Carlito — tyPoland Lukasz Dziedzic
+• Caladea — Huerta Tipografica
+• Liberation Fonts — Google Corporation, Red Hat, Inc.
+https://openfontlicense.org
+
+Google ML Kit
+• Document Scanner — ML Kit Terms of Service
+https://developers.google.com/ml-kit/terms

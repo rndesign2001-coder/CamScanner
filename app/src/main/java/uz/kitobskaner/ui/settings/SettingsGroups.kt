@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -20,7 +22,9 @@ import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.AlertDialog
@@ -210,7 +214,7 @@ internal fun DataGroup() {
     }
 
     Group(stringResource(R.string.set_data)) {
-        Action(Icons.Rounded.Folder, stringResource(R.string.set_access), stringResource(if (access) R.string.set_access_on else R.string.set_access_off)) { askAccess() }
+        if (uz.kitobskaner.data.DeviceFiles.canAsk) Action(Icons.Rounded.Folder, stringResource(R.string.set_access), stringResource(if (access) R.string.set_access_on else R.string.set_access_off)) { askAccess() }
         Action(Icons.Rounded.Backup, stringResource(R.string.set_backup), stringResource(R.string.set_backup_sub, formatSize(sizes?.first ?: 0L))) {
             save.launch("QulayOfis-" + java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()) + ".zip")
         }
@@ -220,7 +224,14 @@ internal fun DataGroup() {
         }
         Action(Icons.Rounded.History, stringResource(R.string.set_history), stringResource(R.string.set_history_sub)) { confirm = "history" }
         Action(Icons.Rounded.RestartAlt, stringResource(R.string.set_reset), stringResource(R.string.set_reset_sub)) { confirm = "reset" }
-        Action(Icons.Rounded.IosShare, stringResource(R.string.set_share), stringResource(R.string.set_share_sub)) {
+        Action(Icons.Rounded.IosShare, stringResource(R.string.set_share), stringResource(if (BuildConfig.PLAY) R.string.set_share_link else R.string.set_share_sub)) {
+            // Play Market ilovani bo'laklab o'rnatadi — APK nusxasi boshqa telefonda ishlamaydi, havola yuboriladi
+            if (BuildConfig.PLAY) {
+                val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_TEXT, context.getString(R.string.app_name) + "\nhttps://play.google.com/store/apps/details?id=" + context.packageName)
+                try { context.startActivity(android.content.Intent.createChooser(i, null)) } catch (_: Exception) { toast(context, fail) }
+                return@Action
+            }
             scope.launch(Dispatchers.Main) {
                 try {
                     val f = withContext(Dispatchers.IO) {
@@ -249,4 +260,27 @@ internal fun DataGroup() {
         )
     }
     if (busy) ProgressDialog(stringResource(R.string.preparing), null)
+}
+
+/** Maxfiylik siyosati va litsenziyalar: matnlar ilova ichida, internetsiz ochiladi. */
+@Composable
+internal fun LegalGroup() {
+    val context = LocalContext.current
+    var open by remember { mutableStateOf<String?>(null) }
+    Group(stringResource(R.string.set_legal)) {
+        Action(Icons.Rounded.PrivacyTip, stringResource(R.string.set_privacy), stringResource(R.string.set_privacy_sub)) { open = "privacy" }
+        Action(Icons.Rounded.Code, stringResource(R.string.set_licenses), stringResource(R.string.set_licenses_sub)) { open = "licenses" }
+    }
+    open?.let { what ->
+        val text = remember(what) {
+            if (what == "privacy") context.getString(R.string.privacy_body)
+            else try { context.assets.open("licenses.txt").use { it.readBytes().toString(Charsets.UTF_8) } } catch (_: Exception) { "" }
+        }
+        AlertDialog(
+            onDismissRequest = { open = null },
+            title = { Text(stringResource(if (what == "privacy") R.string.set_privacy else R.string.set_licenses)) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(text, style = MaterialTheme.typography.bodyMedium) } },
+            confirmButton = { TextButton(onClick = { open = null }) { Text(stringResource(R.string.close)) } },
+        )
+    }
 }

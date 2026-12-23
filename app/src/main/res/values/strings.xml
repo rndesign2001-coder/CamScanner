@@ -784,4 +784,13 @@
     <string name="set_share">Ilovani ulashish</string>
     <string name="set_share_sub">O‘rnatish faylini (APK) yuborish</string>
     <string name="set_confirm">Ha, bajarilsin</string>
+    <string name="privacy_body">QulayOfis hujjatlaringizni telefoningizning o‘zida ochadi, skanerlaydi va tahrirlaydi. Ro‘yxatdan o‘tish, reklama va bizning serverimiz yo‘q.\n\nHujjat, rasm va imzolar\nUlar faqat telefoningizda saqlanadi. Ishlab chiquvchi ularni ko‘rmaydi va hech qayerga yubormaydi. Fayl faqat o‘zingiz “Ulashish” tugmasini bossangiz, siz tanlagan ilovaga o‘tadi.\n\nRuxsatlar\n• Kamera: hujjat, imzo va QR-kodni suratga olish uchun. Surat faqat siz tugmani bosganda yoki avtokadrni yoqqaningizda olinadi.\n• Fayllar: siz tanlagan yoki ruxsat bergan hujjatlarni ko‘rish, ochish va saqlash uchun.\n• Bildirishnoma va fon ishi: matnni aniqlash jarayonini ko‘rsatish uchun.\n• Internet: “Aqlli skaner” (Google ML Kit) uchun.\n\nGoogle ML Kit\n“Aqlli skaner” Google Play xizmatlari orqali telefonning o‘zida ishlaydi. Google bu vositadan foydalanish haqida texnik ma’lumot olishi mumkin: qurilma modeli, Android versiyasi, ilova nomi va versiyasi, ish tezligi. Bu ma’lumot diagnostika uchun ishlatiladi va shifrlangan holda uzatiladi. Batafsil: developers.google.com/ml-kit/android-data-disclosure\n\nZaxira\nAndroid zaxirasi yoqilgan bo‘lsa, Google hisobingizga faqat ilova sozlamalari saqlanadi, hujjat va imzolar saqlanmaydi. “Zaxira nusxa olish” bilan yaratilgan ZIP faylni siz tanlagan joyga ilova yozadi. Unda hujjat va imzolaringiz bor, uni ehtiyot saqlang.\n\nO‘chirish\nHujjat va imzolarni ilova ichida o‘chirishingiz mumkin. Ilova o‘chirilsa, uning ichidagi barcha ma’lumot ham o‘chadi.\n\nBolalar\nIlova bolalarga mo‘ljallanmagan va hech kimdan shaxsiy ma’lumot so‘ramaydi.\n\nSavollar\nhttps://github.com/rndesign2001-coder/CamScanner/issues\n\nYangilangan sana: 2026-yil 23-dekabr</string>
+    <string name="folders_title">Telefon papkalari</string>
+    <string name="folders_text">Hujjatlaringiz turgan papkani bir marta tanlang. U shu yerda ko‘rinib turadi, fayllarni ochib, o‘z joyiga saqlaysiz.</string>
+    <string name="set_share_link">Play Market havolasini yuborish</string>
+    <string name="set_legal">Huquqiy ma’lumot</string>
+    <string name="set_privacy">Maxfiylik siyosati</string>
+    <string name="set_privacy_sub">Hujjatlaringiz telefoningizda qoladi</string>
+    <string name="set_licenses">Ochiq kodli kutubxonalar</string>
+    <string name="set_licenses_sub">Ilovada ishlatilgan dasturlar va shriftlar</string>
 </resources>

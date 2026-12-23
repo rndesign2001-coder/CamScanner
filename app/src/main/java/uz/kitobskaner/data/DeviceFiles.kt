@@ -26,9 +26,13 @@ object DeviceFiles {
 
     class Place(val title: Int, val dir: File)
 
+    /** Telefon xotirasiga umumiy ruxsat so'rash mumkinmi: Play Market nusxasi Android 11+ da faqat tanlangan papkalar bilan ishlaydi. */
+    val canAsk: Boolean get() = Build.VERSION.SDK_INT < 30 || !uz.kitobskaner.BuildConfig.PLAY
+
     /** Android 11+: "Barcha fayllarga kirish"; undan oldin oddiy xotira ruxsati. */
     fun hasAccess(c: Context): Boolean =
-        if (Build.VERSION.SDK_INT >= 30) try { Environment.isExternalStorageManager() } catch (_: Exception) { false }
+        if (!canAsk) false
+        else if (Build.VERSION.SDK_INT >= 30) try { Environment.isExternalStorageManager() } catch (_: Exception) { false }
         else ContextCompat.checkSelfPermission(c, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 
     /** Android 11+ uchun tizim sozlamalari oynasi (birinchisi ishlamasa, umumiy ro'yxat). */

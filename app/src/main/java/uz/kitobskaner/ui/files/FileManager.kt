@@ -467,9 +467,10 @@ fun FilesScreen(onOpen: (Uri) -> Unit, bottomPadding: Dp = 110.dp) {
                 if (!access) item {
                     GlassCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(stringResource(R.string.access_title), style = MaterialTheme.typography.titleMedium)
-                            Text(stringResource(R.string.access_text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            GlassButton(onClick = askAccess, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.access_grant), fontWeight = FontWeight.SemiBold) }
+                            val ask = DeviceFiles.canAsk
+                            Text(stringResource(if (ask) R.string.access_title else R.string.folders_title), style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(if (ask) R.string.access_text else R.string.folders_text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            GlassButton(onClick = { if (ask) askAccess() else pickFolder() }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(if (ask) R.string.access_grant else R.string.add_device_folder), fontWeight = FontWeight.SemiBold) }
                         }
                     }
                 }
@@ -497,7 +498,7 @@ fun FilesScreen(onOpen: (Uri) -> Unit, bottomPadding: Dp = 110.dp) {
                         val t = stringResource(R.string.favorites)
                         FolderCard({ AppIconView(AppIcon.HEART, 42.dp) }, t, stringResource(R.string.n_files, favs.size)) { enter(Node.Favs(t)) }
                     }
-                    if (full) items(folders, key = { "f" + it.uri }) { f ->
+                    if (full || !DeviceFiles.canAsk) items(folders, key = { "f" + it.uri }) { f ->
                         var m by remember { mutableStateOf(false) }
                         Box {
                             FolderCard({ FolderArt(Color(0xFF8B9BB0), 42.dp) }, f.name, stringResource(R.string.device_folder), onLong = { m = true }) {
@@ -525,7 +526,7 @@ fun FilesScreen(onOpen: (Uri) -> Unit, bottomPadding: Dp = 110.dp) {
             if (loading) Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator() }
             else if (shown.isEmpty()) Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(if (listError) R.string.folder_no_access else if (query.isNotBlank()) R.string.search_empty else R.string.empty_folder), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                if (listError && !access) androidx.compose.material3.TextButton(onClick = askAccess) { Text(stringResource(R.string.access_grant)) }
+                if (listError && !access && DeviceFiles.canAsk) androidx.compose.material3.TextButton(onClick = askAccess) { Text(stringResource(R.string.access_grant)) }
             }
             LazyVerticalGrid(
                 if (grid) GridCells.Adaptive(108.dp) else GridCells.Fixed(1),

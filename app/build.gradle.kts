@@ -8,15 +8,17 @@ plugins {
 }
 
 val appVersionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+// Play Market uchun alohida hisob: har bir yuklashda oldingisidan katta bo'lishi shart.
+val playVersionCode = (System.getenv("PLAY_VERSION_CODE") ?: "100").toInt()
 
 android {
     namespace = "uz.kitobskaner"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "uz.kitobskaner"
         minSdk = 24
-        targetSdk = 35
+        targetSdk = 36
         versionCode = appVersionCode
         versionName = "1.0.$appVersionCode"
         ndk {
@@ -33,16 +35,47 @@ android {
             keyAlias = System.getenv("SIGNING_KEY_ALIAS") ?: "kitobskaner"
             keyPassword = System.getenv("SIGNING_KEY_PASSWORD") ?: "kitobskaner2026"
         }
+        // Play Market yuklash kaliti: hech qachon repozitoriyga qo'yilmaydi. Berilmasa, AAB imzolanmagan holda chiqadi.
+        System.getenv("PLAY_STORE_FILE")?.takeIf { it.isNotBlank() }?.let { path ->
+            create("play") {
+                storeFile = file(path)
+                storePassword = System.getenv("PLAY_STORE_PASSWORD")
+                keyAlias = System.getenv("PLAY_KEY_ALIAS") ?: "upload"
+                keyPassword = System.getenv("PLAY_STORE_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
         }
         debug {
             applicationIdSuffix = ".debug"
         }
+    }
+
+    // direct — GitHub'dagi APK (telefon papkalariga to'liq kirish); play — Play Market (faqat foydalanuvchi tanlagan papkalar)
+    flavorDimensions += "store"
+    productFlavors {
+        create("direct") {
+            dimension = "store"
+            isDefault = true
+            signingConfig = signingConfigs.getByName("release")
+            buildConfigField("boolean", "PLAY", "false")
+        }
+        create("play") {
+            dimension = "store"
+            applicationId = "uz.qulayofis"
+            versionCode = playVersionCode
+            versionName = "1.1.${playVersionCode - 100}"
+            signingConfig = signingConfigs.findByName("play")
+            buildConfigField("boolean", "PLAY", "true")
+        }
+    }
+    bundle {
+        // ilova tili ichkaridan almashtiriladi — hamma tillar o'rnatilishi kerak
+        language { enableSplit = false }
     }
 
     compileOptions {
