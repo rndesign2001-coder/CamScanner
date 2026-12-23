@@ -42,7 +42,7 @@ class ScreensTest {
             val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
             v.draw(Canvas(b))
             File("build/shots").mkdirs()
-            File("build/shots/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            File("build/shots/$name.jpg").outputStream().use { Bitmap.createScaledBitmap(b, 540, 540 * b.height / b.width, true).compress(Bitmap.CompressFormat.JPEG, 78, it) }
         }
     }
 

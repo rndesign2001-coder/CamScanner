@@ -123,7 +123,7 @@ fun NewDocScreen(startKind: String, onBack: () -> Unit, onCreated: (Uri) -> Unit
     fun create() {
         if (busy) return
         busy = true
-        scope.launch {
+        scope.launch(Dispatchers.Main) {
             try {
                 val lang = context.resources.configuration.locales[0].language.let { if (it == "ru" || it == "en") it else "uz" }
                 val f = withContext(Dispatchers.IO) {
@@ -142,6 +142,7 @@ fun NewDocScreen(startKind: String, onBack: () -> Unit, onCreated: (Uri) -> Unit
                 app.exporter.refreshFiles()
                 onCreated(Uri.fromFile(f))
             } catch (e: Exception) {
+                android.util.Log.e("NewDoc", "create", e)
                 toast(context, fail)
                 busy = false
             }
