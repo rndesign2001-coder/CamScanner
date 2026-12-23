@@ -294,7 +294,7 @@ fun PlaceScreen(src: Uri, onBack: () -> Unit, onDone: (File) -> Unit, onExtract:
                 val pw by androidx.compose.runtime.rememberUpdatedState(with(density) { boxW.dp.toPx() })
                 val ph by androidx.compose.runtime.rememberUpdatedState(with(density) { boxW.dp.toPx() } / aspect)
                 Box(Modifier.size(boxW.dp, (boxW / aspect).dp).background(Color.White).pointerInput(Unit) { detectTapGestures { selected = null } }) {
-                    Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+                    Image(bmp, "${pageIndex + 1} / $pageCount", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
                     placed.filter { it.page == pageIndex || it.all }.forEach { pl ->
                         val sb = rememberFileBitmap(pl.file)
                         val iw = pl.w * pw
