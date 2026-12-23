@@ -214,7 +214,7 @@ fun MainScreen(
     val create = CreateActions(
         doc = onNewDoc,
         txt = {
-            scope.launch {
+            scope.launch(Dispatchers.Main) {
                 val f = withContext(Dispatchers.IO) { try { app.exporter.uniqueFile(app.exporter.safeName(defName), "txt").also { it.writeText("") } } catch (_: Exception) { null } }
                 app.exporter.refreshFiles()
                 if (f != null) onEditDoc(android.net.Uri.fromFile(f)) else toast(context, fail)

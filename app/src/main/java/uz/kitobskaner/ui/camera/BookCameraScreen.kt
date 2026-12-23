@@ -315,7 +315,7 @@ fun BookCameraScreen(projectId: String?, onBack: () -> Unit, onDone: (String) ->
         )
 
         // ramka: yashil burchaklar (2 betli rejimda o'rtada bo'g'in chizig'i)
-        Canvas(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 26.dp, end = 26.dp, top = 78.dp, bottom = 236.dp)) {
+        Canvas(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 26.dp, end = 26.dp, top = 78.dp, bottom = 268.dp)) {
             val l = 34.dp.toPx(); val r = 14.dp.toPx(); val st = Stroke(4.dp.toPx(), cap = StrokeCap.Round)
             for (sx in 0..1) for (sy in 0..1) {
                 val x = size.width * sx; val y = size.height * sy

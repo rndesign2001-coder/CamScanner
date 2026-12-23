@@ -50,6 +50,12 @@ object PageAdjust {
         return f
     }
 
+    /** Kichik nusxa; ImageUtils.scaleDown'dan farqi — asl rasm (ekranda turgan bo'lishi mumkin) o'chirilmaydi. */
+    private fun shrink(src: Bitmap, side: Int): Bitmap {
+        val k = side.toFloat() / max(src.width, src.height)
+        return if (k >= 1f) src else Bitmap.createScaledBitmap(src, (src.width * k).toInt().coerceAtLeast(1), (src.height * k).toInt().coerceAtLeast(1), true)
+    }
+
     fun isIdentity(q: FloatArray) = q.contentEquals(floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f))
 
     /**
@@ -59,7 +65,7 @@ object PageAdjust {
     fun document(src: Bitmap): FloatArray? {
         val q = detect(src)
         if (isIdentity(q)) return null
-        val small = ImageUtils.scaleDown(src, 200)
+        val small = shrink(src, 200)
         val w = small.width; val h = small.height
         val px = IntArray(w * h)
         small.getPixels(px, 0, w, 0, 0, w, h)
@@ -96,7 +102,7 @@ object PageAdjust {
      * (x+y) va (x−y) ekstremumlari bo'yicha. Topilmasa — butun rasm.
      */
     fun detect(src: Bitmap): FloatArray {
-        val small = ImageUtils.scaleDown(src, 240)
+        val small = shrink(src, 240)
         val w = small.width
         val h = small.height
         val px = IntArray(w * h)

@@ -163,5 +163,6 @@ fun BrandCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 fun Modifier.foldCorner(color: Color, fold: Dp = 20.dp): Modifier = drawWithContent {
     drawContent()
     val f = fold.toPx()
-    drawPath(Path().apply { moveTo(size.width - f, 0f); lineTo(size.width, 0f); lineTo(size.width, f); close() }, color.copy(alpha = .16f))
+    val r = 14.dp.toPx() // karta burchagi yumaloqligi
+    drawPath(Path().apply { moveTo(size.width - f, 0f); lineTo(size.width - r, 0f); quadraticTo(size.width, 0f, size.width, r); lineTo(size.width, f); close() }, color.copy(alpha = .16f))
 }
