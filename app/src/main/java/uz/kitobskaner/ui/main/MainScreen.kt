@@ -155,7 +155,7 @@ fun MainScreen(
     val app = App.instance
     val repo = app.repository
     val scope = rememberCoroutineScope()
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(App.instance.settings.value.startTab.coerceIn(0, 1)) }
     var creating by remember { mutableStateOf("") } // "all" yoki "pdf"
     var toolGroup by remember { mutableIntStateOf(0) }
     var importing by remember { mutableStateOf<Pair<Int, Int>?>(null) }

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertTrue
@@ -179,5 +180,156 @@ class ScreensTest {
         // butun kadrni egallagan varaq va tartibsiz sahna — kesilmaydi
         assertNull(PageAdjust.document(img(Color.WHITE) { c, p -> p.color = Color.BLACK; for (y in 100..1100 step 50) c.drawRect(80f, y.toFloat(), 820f, y + 12f, p) }))
         assertNull(PageAdjust.document(img(Color.DKGRAY) { c, p -> p.color = Color.WHITE; c.drawCircle(200f, 200f, 150f, p); c.drawCircle(700f, 900f, 190f, p); c.drawCircle(650f, 250f, 120f, p) }))
+    }
+
+    /** Tanlash oynasi (galereya, fayl) javobini beradi. */
+    private fun answer(f: File) = scenario.onActivity { a ->
+        val sh = shadowOf(a)
+        val req = sh.nextStartedActivityForResult
+        sh.receiveResult(req.intent, android.app.Activity.RESULT_OK, android.content.Intent().setData(android.net.Uri.fromFile(f)))
+    }
+
+    /** Notekis yoritilgan qog'ozdagi ko'k imzo, yonida bosma matn va dog'lar. */
+    private fun signPhoto() = Bitmap.createBitmap(1000, 700, Bitmap.Config.ARGB_8888).also { b ->
+        val c = Canvas(b); val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = android.graphics.LinearGradient(0f, 0f, 1000f, 700f, Color.rgb(235, 232, 220), Color.rgb(170, 168, 160), android.graphics.Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, 1000f, 700f, p); p.shader = null
+        p.color = Color.BLACK; p.textSize = 40f; c.drawText("Direktor A. Karimov", 40f, 90f, p)
+        p.color = Color.rgb(30, 60, 170); p.style = Paint.Style.STROKE; p.strokeWidth = 9f
+        c.drawPath(Path().apply { moveTo(300f, 420f); cubicTo(380f, 200f, 420f, 560f, 500f, 380f); cubicTo(560f, 260f, 600f, 520f, 760f, 340f) }, p)
+        p.style = Paint.Style.FILL; p.color = Color.rgb(60, 60, 60)
+        c.drawCircle(620f, 560f, 3f, p); c.drawCircle(340f, 300f, 2.5f, p)
+    }
+
+    @Test
+    fun signatureExtract() {
+        val b = signPhoto()
+        val cut = uz.kitobskaner.ui.sign.cropRegion(b, androidx.compose.ui.geometry.Rect(.2f, .25f, .85f, .9f))
+        val out = uz.kitobskaner.image.InkExtractor.extract(cut, .5f, false, uz.kitobskaner.image.InkColor.ORIGINAL, .4f)
+        val px = IntArray(out.width * out.height).also { out.getPixels(it, 0, out.width, 0, 0, out.width, out.height) }
+        val ink = px.count { it ushr 24 > 128 }
+        assertTrue("imzo $ink", ink in 3000..12000)
+        assertTrue("fon", px.count { it ushr 24 == 0 } > px.size * .8)
+        // dog'lar kesimni kengaytirmagan: rasm faqat chiziq atrofida
+        assertTrue("o'lcham ${out.width}x${out.height}", out.width in 455..500 && out.height in 100..230)
+        val mid = px.first { it ushr 24 > 240 }
+        assertTrue("ko'k", Color.blue(mid) > Color.red(mid) + 40)
+        File("build/shots").mkdirs()
+        val sheet = Bitmap.createBitmap(out.width, out.height, Bitmap.Config.ARGB_8888).also { it.eraseColor(Color.WHITE); Canvas(it).drawBitmap(out, 0f, 0f, null) }
+        File("build/shots/50_ink.jpg").outputStream().use { sheet.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+    }
+
+    /** Rasmdan imzo: tanlash → joyni belgilash → ajratish → saqlash → hujjatga qo'yish oynasi. */
+    @Test
+    fun signatureFlow() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val photo = File(app.cacheDir, "sign.png").also { f -> f.outputStream().use { signPhoto().compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        tap("Vositalar"); rule.onAllNodesWithText("Imzo va muhr").onFirst().performScrollTo().performClick()
+        waitText("Rasmdan ajratish"); shot("51_sign"); tap("Rasmdan ajratish")
+        tap("Galereya"); answer(photo)
+        waitText("Imzoni ajratish"); shot("52_region"); tap("Imzoni ajratish")
+        waitText("O‘chirg‘ich"); Thread.sleep(1500); shot("53_extracted")
+        tap("Saqlash")
+        rule.waitUntil(20000) { App.instance.signatures.items.value.isNotEmpty() }
+        waitText("Hujjatga imzo/muhr qo‘yish"); shot("54_library"); tap("Hujjatga imzo/muhr qo‘yish"); answer(photo)
+        waitText("Sana"); Thread.sleep(1500); tap("Sana"); waitText("Qo‘shish"); tap("Qo‘shish"); Thread.sleep(500); shot("55_place")
+        scenario.close()
+    }
+
+    private fun blankPdf(n: Int): File {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(app)
+        val f = File(app.cacheDir, "blank$n.pdf")
+        com.tom_roush.pdfbox.pdmodel.PDDocument().use { d -> repeat(n) { d.addPage(com.tom_roush.pdfbox.pdmodel.PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle.A4)) }; d.save(f) }
+        return f
+    }
+    private fun page(f: File, i: Int): Bitmap = com.tom_roush.pdfbox.pdmodel.PDDocument.load(f).use { com.tom_roush.pdfbox.rendering.PDFRenderer(it).renderImage(i, 1f) }
+    /** Chizilgan joy chegarasi (0..1): chap, tepa, o'ng, past; bo'sh sahifa — null. */
+    private fun bounds(b: Bitmap): FloatArray? {
+        var x0 = b.width; var y0 = b.height; var x1 = -1; var y1 = -1
+        for (y in 0 until b.height) for (x in 0 until b.width) { val c = b.getPixel(x, y); if (Color.red(c) < 235 || Color.green(c) < 235) { x0 = minOf(x0, x); x1 = maxOf(x1, x); y0 = minOf(y0, y); y1 = maxOf(y1, y) } }
+        return if (x1 < 0) null else floatArrayOf(x0.toFloat() / b.width, y0.toFloat() / b.height, x1.toFloat() / b.width, y1.toFloat() / b.height)
+    }
+
+    /** Imzo va suv belgisi PDF ichida aynan ko'rsatilgan joyga tushadi. */
+    @Test
+    fun signAndWatermarkPdf() = kotlinx.coroutines.runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val src = blankPdf(3)
+        val sign = File(app.cacheDir, "s.png").also { f -> f.outputStream().use { Bitmap.createBitmap(200, 100, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        val out = File(app.cacheDir, "signed.pdf")
+        uz.kitobskaner.pdf.PdfSigner.apply(app, android.net.Uri.fromFile(src), listOf(0, 2).map { uz.kitobskaner.pdf.Placement(it, sign, .7f, .8f, .2f, 2f, 0f, .5f) }, out)
+        val r = bounds(page(out, 0))!!
+        val hh = .2f * 595.28f / 2 / 841.89f / 2
+        for ((got, want) in r.toList().zip(listOf(.6f, .8f - hh, .8f, .8f + hh))) assertTrue("$got $want", kotlin.math.abs(got - want) < .01f)
+        assertNull(bounds(page(out, 1)))
+        assertTrue(bounds(page(out, 2)) != null)
+
+        val logo = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        fun mark(img: Bitmap?, tiled: Boolean, pages: Int) = uz.kitobskaner.pdf.PdfStamp.Mark("MAXFIY", 60f, .5f, 45f, tiled, 0xE5484D, img, .4f, pages)
+        val wm = File(app.cacheDir, "wm.pdf")
+        for ((n, m) in listOf("text" to mark(null, false, 0), "tiled" to mark(null, true, 0), "logo" to mark(logo, false, 0), "logos" to mark(logo, true, 0))) {
+            uz.kitobskaner.pdf.PdfEdit.stamp(app, android.net.Uri.fromFile(src), m, null, wm)
+            val real = page(wm, 0)
+            // jonli ko'rinish PDF'dagi bilan mos
+            val prev = Bitmap.createBitmap(real.width, real.height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+            uz.kitobskaner.pdf.PdfStamp.preview(Canvas(prev), 595.28f, 841.89f, real.width / 595.28f, android.graphics.Typeface.createFromAsset(app.assets, "fonts/NotoSans-Bold.ttf"), m)
+            val a = bounds(real)!!; val b = bounds(prev)!!
+            for (i in 0..3) assertTrue("$n $i ${a[i]} ${b[i]}", kotlin.math.abs(a[i] - b[i]) < .02f)
+            val both = Bitmap.createBitmap(real.width * 2 + 10, real.height, Bitmap.Config.ARGB_8888).also { Canvas(it).run { drawColor(Color.GRAY); drawBitmap(real, 0f, 0f, null); drawBitmap(prev, real.width + 10f, 0f, null) } }
+            File("build/shots").mkdirs(); File("build/shots/56_wm_$n.jpg").outputStream().use { both.compress(Bitmap.CompressFormat.JPEG, 70, it) }
+        }
+        uz.kitobskaner.pdf.PdfEdit.stamp(app, android.net.Uri.fromFile(src), mark(logo, false, 1), null, wm)
+        assertTrue(bounds(page(wm, 0)) != null); assertNull(bounds(page(wm, 1)))
+        uz.kitobskaner.pdf.PdfEdit.stamp(app, android.net.Uri.fromFile(src), mark(null, false, 2), null, wm)
+        assertNull(bounds(page(wm, 0))); assertTrue(bounds(page(wm, 1)) != null)
+    }
+
+    @Test
+    fun backup() {
+        val base = File(ApplicationProvider.getApplicationContext<Application>().cacheDir, "bk")
+        val a = File(base, "a"); val b = File(base, "b")
+        File(a, "exports/Papka").mkdirs(); File(a, "exports/Papka/x.docx").writeText("bir"); File(a, "exports/y.pdf").writeText("ikki")
+        File(a, "signatures").mkdirs(); File(a, "signatures/sign_1.png").writeText("imzo")
+        val zip = java.io.ByteArrayOutputStream()
+        assertTrue(uz.kitobskaner.data.Backup.write(a, "{}", zip) == 3)
+        File(b, "exports").mkdirs(); File(b, "exports/y.pdf").writeText("boshqa")
+        var set = ""
+        assertTrue(uz.kitobskaner.data.Backup.read(b, zip.toByteArray().inputStream()) { set = it } == 3)
+        assertTrue(set == "{}" && File(b, "exports/Papka/x.docx").readText() == "bir" && File(b, "signatures/sign_1.png").exists())
+        assertTrue(File(b, "exports/y.pdf").readText() == "boshqa" && File(b, "exports/y (2).pdf").readText() == "ikki")
+        // begona arxiv va papkadan tashqariga chiqadigan yo'l rad etiladi
+        val evil = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(evil).use { it.putNextEntry(java.util.zip.ZipEntry("exports/../../evil.txt")); it.write(1); it.closeEntry() }
+        assertTrue(runCatching { uz.kitobskaner.data.Backup.read(b, evil.toByteArray().inputStream()) {} }.isFailure)
+        assertTrue(!File(base, "evil.txt").exists())
+    }
+
+    @Test
+    fun settings() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        tap("Sozlamalar"); waitText("Umumiy"); shot("60_settings")
+        fun to(t: String) { rule.onNode(androidx.compose.ui.test.hasScrollToNodeAction()).performScrollToNode(androidx.compose.ui.test.hasText(t)); rule.waitForIdle() }
+        to("Imzo va muhr"); shot("61_settings"); to("Ilova qulfi"); shot("62_settings")
+        val lock = { rule.onAllNodesWithText("Ilova qulfi").onFirst().performScrollTo() }
+        // telefonda ekran qulfi yo'q — ilova qulfi yoqilmaydi
+        lock(); rule.onNode(androidx.compose.ui.test.isToggleable().and(androidx.compose.ui.test.hasContentDescription("Ilova qulfi"))).performClick(); rule.waitForIdle()
+        assertTrue(!App.instance.settings.value.appLock)
+        shadowOf(app.getSystemService(android.app.KeyguardManager::class.java)).setIsDeviceSecure(true)
+        rule.onNode(androidx.compose.ui.test.isToggleable().and(androidx.compose.ui.test.hasContentDescription("Ilova qulfi"))).performClick(); rule.waitForIdle()
+        assertTrue(App.instance.settings.value.appLock)
+        to("Ilovani ulashish"); shot("63_settings")
+        App.instance.settingsStore.update { it.copy(lockAfterMin = 0) }
+        scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED); Thread.sleep(30); scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        waitText("Ilova qulflangan"); shot("64_locked")
+        scenario.close()
+        uz.kitobskaner.ui.settings.AppLock.unlock()
+        App.instance.settingsStore.update { uz.kitobskaner.data.AppSettings(startTab = 1) }
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        waitText("Ruxsat berish")
+        scenario.close()
+        App.instance.settingsStore.update { uz.kitobskaner.data.AppSettings() }
     }
 }

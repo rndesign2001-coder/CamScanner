@@ -55,6 +55,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import uz.kitobskaner.App
 import uz.kitobskaner.BuildConfig
@@ -68,7 +70,7 @@ import uz.kitobskaner.ui.theme.spec
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onLanguageChanged: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onLanguageChanged: () -> Unit, onSignatures: () -> Unit = {}) {
     val store = App.instance.settingsStore
     val s by store.state.collectAsState()
     var showLang by remember { mutableStateOf(false) }
@@ -164,6 +166,13 @@ fun SettingsScreen(onBack: () -> Unit, onLanguageChanged: () -> Unit) {
                     }
                 }
             }
+            item { GeneralGroup() }
+            item { ScanGroup() }
+            item { SignGroup(onSignatures) }
+            item { ReadingGroup() }
+            item { NewDocGroup() }
+            item { SecurityGroup() }
+            item { DataGroup() }
             item {
                 Group(stringResource(R.string.ocr_section)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -211,7 +220,7 @@ fun SettingsScreen(onBack: () -> Unit, onLanguageChanged: () -> Unit) {
 }
 
 @Composable
-private fun Group(title: String, content: @Composable () -> Unit) {
+internal fun Group(title: String, content: @Composable () -> Unit) {
     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
@@ -221,14 +230,14 @@ private fun Group(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Toggle(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun Toggle(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = onChange, modifier = Modifier.semantics { contentDescription = title })
     }
 }
 

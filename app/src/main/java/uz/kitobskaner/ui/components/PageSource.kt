@@ -40,11 +40,43 @@ fun Context.findActivity(): Activity? {
     return null
 }
 
+/**
+ * Tizim kamerasi bilan bitta surat. Manifestda CAMERA ruxsati bor ilova uni olmasdan kamerani chaqirsa,
+ * Android SecurityException beradi — shuning uchun avval ruxsat so'raladi.
+ */
+@Composable
+fun rememberPhotoTaker(onPhoto: (Uri) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val callback by rememberUpdatedState(onPhoto)
+    var path by rememberSaveable { mutableStateOf<String?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val p = path
+        if (ok && p != null) callback(Uri.fromFile(File(p)))
+    }
+    fun shoot() {
+        val file = File(context.cacheDir, "camera/${System.currentTimeMillis()}.jpg")
+        file.parentFile?.mkdirs()
+        path = file.path
+        try {
+            camera.launch(FileProvider.getUriForFile(context, context.packageName + ".files", file))
+        } catch (_: Exception) {
+            Toast.makeText(context, context.getString(R.string.err_no_camera), Toast.LENGTH_LONG).show()
+        }
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) shoot() else Toast.makeText(context, context.getString(R.string.err_no_camera), Toast.LENGTH_LONG).show()
+    }
+    return {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) shoot()
+        else permission.launch(android.Manifest.permission.CAMERA)
+    }
+}
+
 @Composable
 fun rememberPageSource(onImages: (List<Uri>) -> Unit): PageSource {
     val context = LocalContext.current
     val callback by rememberUpdatedState(onImages)
-    var cameraUri by rememberSaveable { mutableStateOf<String?>(null) }
+    val takePhoto by rememberUpdatedState(rememberPhotoTaker { callback(listOf(it)) })
 
     val scanLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         if (res.resultCode == Activity.RESULT_OK) {
@@ -56,11 +88,6 @@ fun rememberPageSource(onImages: (List<Uri>) -> Unit): PageSource {
     val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         if (uris.isNotEmpty()) callback(uris)
     }
-    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val u = cameraUri
-        if (ok && u != null) callback(listOf(Uri.parse(u)))
-    }
-
     return remember {
         PageSource(
             scan = {
@@ -79,21 +106,11 @@ fun rememberPageSource(onImages: (List<Uri>) -> Unit): PageSource {
                         }
                         .addOnFailureListener {
                             Toast.makeText(context, context.getString(R.string.err_no_scanner), Toast.LENGTH_LONG).show()
-                            val file = File(context.cacheDir, "camera/${System.currentTimeMillis()}.jpg")
-                            file.parentFile?.mkdirs()
-                            val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
-                            cameraUri = uri.toString()
-                            cameraLauncher.launch(uri)
+                            takePhoto()
                         }
                 }
             },
-            camera = {
-                val file = File(context.cacheDir, "camera/${System.currentTimeMillis()}.jpg")
-                file.parentFile?.mkdirs()
-                val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
-                cameraUri = uri.toString()
-                cameraLauncher.launch(uri)
-            },
+            camera = { takePhoto() },
             gallery = {
                 galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             },

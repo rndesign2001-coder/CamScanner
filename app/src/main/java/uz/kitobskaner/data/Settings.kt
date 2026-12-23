@@ -67,6 +67,18 @@ data class AppSettings(
     // Rasmli PDF
     val imageFilter: ImageFilter = ImageFilter.ENHANCED,
     val imageQuality: ImageQuality = ImageQuality.MEDIUM,
+    // Skaner
+    val autoCrop: Boolean = true,
+    val autoOcr: Boolean = true,
+    val shutterSound: Boolean = true,
+    // Umumiy
+    /** 0 — bosh sahifa, 1 — fayllar. */
+    val startTab: Int = 0,
+    val keepScreenOn: Boolean = false,
+    // Xavfsizlik
+    val appLock: Boolean = false,
+    val lockAfterMin: Int = 1,
+    val secureScreen: Boolean = false,
 )
 
 class SettingsStore(context: Context) {
@@ -81,6 +93,14 @@ class SettingsStore(context: Context) {
         prefs.getString("json", null)?.let { json.decodeFromString<AppSettings>(it) } ?: AppSettings()
     } catch (e: Exception) {
         AppSettings()
+    }
+
+    fun dump(): String = json.encodeToString(AppSettings.serializer(), _state.value)
+
+    /** Zaxiradan tiklash; qulf sozlamalari shu telefonnikicha qoladi. */
+    fun restore(s: String) {
+        val r = try { json.decodeFromString<AppSettings>(s) } catch (_: Exception) { return }
+        update { r.copy(appLock = it.appLock, lockAfterMin = it.lockAfterMin, secureScreen = it.secureScreen) }
     }
 
     fun update(block: (AppSettings) -> AppSettings) {

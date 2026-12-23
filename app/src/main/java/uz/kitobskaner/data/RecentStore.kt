@@ -210,6 +210,14 @@ class RecentStore(private val context: Context) {
         persist()
     }
 
+    /** Ochilgan fayllar tarixini tozalaydi; sevimlilar qoladi. Boshqa ilovadan ochilgan fayllarning ichki nusxasi ham o'chadi (telefondagi fayllar emas). */
+    @Synchronized
+    fun clearHistory() {
+        _recent.value.filter { !it.fav }.forEach { remove(it.uri) }
+        _recent.value = _recent.value.map { it.copy(time = 0) }
+        persist()
+    }
+
     @Synchronized
     fun removeFolder(uri: String) {
         try { context.contentResolver.releasePersistableUriPermission(Uri.parse(uri), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } catch (_: Exception) {}

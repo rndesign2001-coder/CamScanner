@@ -91,6 +91,10 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val settings by app.settings.collectAsState()
+            LaunchedEffect(settings.secureScreen) {
+                val f = android.view.WindowManager.LayoutParams.FLAG_SECURE
+                if (settings.secureScreen) window.addFlags(f) else window.clearFlags(f)
+            }
             KitobTheme(settings.theme, settings.palette) {
                 val nav = rememberNavController()
                 val pending by openProject.collectAsState()
@@ -267,13 +271,13 @@ class MainActivity : ComponentActivity() {
                             onDone = { f -> nav.navigate(Routes.result(f.absolutePath)) { popUpTo("main") } },
                         )
                     }
-                    composable("pdfops/{mode}", arguments = listOf(navArgument("mode") { type = NavType.StringType })) {
+                    composable("pdfops/{mode}?uri={uri}", arguments = listOf(navArgument("mode") { type = NavType.StringType }, navArgument("uri") { type = NavType.StringType; defaultValue = "" })) {
                         val m = it.arguments?.getString("mode") ?: "merge"
                         val back: () -> Unit = { nav.popBackStack() }
                         val done: (java.io.File) -> Unit = { f -> nav.navigate(Routes.result(f.absolutePath)) { popUpTo("main") } }
                         when (m) {
                             "idcard" -> uz.kitobskaner.ui.tools.IdCardScreen(back, done)
-                            "watermark", "numbers" -> uz.kitobskaner.ui.tools.PdfStampScreen(m, back, done)
+                            "watermark", "numbers" -> uz.kitobskaner.ui.tools.PdfStampScreen(m, back, done, Routes.dec(it.arguments?.getString("uri") ?: "").ifEmpty { null })
                             "qr" -> uz.kitobskaner.ui.tools.QrScreen(back, done)
                             else -> uz.kitobskaner.ui.tools.PdfOpsScreen(mode = m, onBack = back, onDone = done)
                         }
@@ -293,7 +297,7 @@ class MainActivity : ComponentActivity() {
                         arguments = listOf(navArgument("uri") { type = NavType.StringType; defaultValue = "" })
                     ) {
                         val u = Uri.parse(Routes.dec(it.arguments?.getString("uri") ?: ""))
-                        PlaceScreen(src = u, onBack = { nav.popBackStack() }, onDone = { f -> nav.navigate(Routes.result(f.absolutePath)) })
+                        PlaceScreen(src = u, onBack = { nav.popBackStack() }, onDone = { f -> nav.navigate(Routes.result(f.absolutePath)) }, onExtract = { nav.navigate("sign/extract") }, onDraw = { nav.navigate("sign/draw") })
                     }
                     composable(
                         "doc?uri={uri}&edit={edit}",
@@ -308,6 +312,7 @@ class MainActivity : ComponentActivity() {
                             onBack = { nav.popBackStack() },
                             onOpenFile = { f -> nav.navigate(Routes.result(f.absolutePath)) },
                             onSign = { nav.navigate(Routes.place(it)) },
+                            onWatermark = { u -> nav.navigate("pdfops/watermark?uri=" + Routes.enc(u.toString())) },
                             onCompress = { p -> nav.navigate(Routes.compress(p)) },
                             startEditing = it.arguments?.getString("edit") == "1",
                             onPdfPages = { u -> nav.navigate("pdfpages?uri=" + Routes.enc(u.toString())) },
@@ -316,11 +321,23 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     composable("settings") {
-                        SettingsScreen(onBack = { nav.popBackStack() }, onLanguageChanged = { recreate() })
+                        SettingsScreen(onBack = { nav.popBackStack() }, onLanguageChanged = { recreate() }, onSignatures = { nav.navigate("sign") })
                     }
                 }
+                val locked by uz.kitobskaner.ui.settings.AppLock.locked.collectAsState()
+                if (locked) uz.kitobskaner.ui.settings.LockScreen()
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        uz.kitobskaner.ui.settings.AppLock.onStart(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) uz.kitobskaner.ui.settings.AppLock.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {

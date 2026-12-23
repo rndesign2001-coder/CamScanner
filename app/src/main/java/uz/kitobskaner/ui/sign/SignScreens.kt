@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -149,7 +150,7 @@ fun Modifier.checkerboard(): Modifier = drawBehind {
 }
 
 @Composable
-private fun rememberFileBitmap(file: File): ImageBitmap? {
+internal fun rememberFileBitmap(file: File): ImageBitmap? {
     var bmp by remember(file.absolutePath) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(file.absolutePath, file.lastModified()) {
         bmp = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }
@@ -165,7 +166,23 @@ fun SignaturesScreen(onBack: () -> Unit, onExtract: () -> Unit, onDraw: () -> Un
     val store = App.instance.signatures
     val items by store.items.collectAsState()
     var deleteTarget by remember { mutableStateOf<File?>(null) }
-    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) onPlace(u) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    val fail = stringResource(R.string.convert_failed)
+    val passMsg = stringResource(R.string.pdf_password_first)
+    // PDF, Word, Excel, PowerPoint yoki rasm: PDF bo'lmasa, avval PDF nusxasi tayyorlanadi
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
+        if (u != null) scope.launch(Dispatchers.Main) {
+            busy = true
+            try { onPlace(uz.kitobskaner.pdf.PdfSource.of(context, u)) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: uz.kitobskaner.pdf.PdfSource.PasswordException) { toast(context, passMsg) }
+            catch (e: Throwable) { toast(context, fail) }
+            finally { busy = false }
+        }
+    }
+    if (busy) ProgressDialog(stringResource(R.string.preparing), null)
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -183,10 +200,10 @@ fun SignaturesScreen(onBack: () -> Unit, onExtract: () -> Unit, onDraw: () -> Un
                     .navigationBarsPadding()
                     .padding(16.dp)
             ) {
-                GlassButton(onClick = { pdfPicker.launch(arrayOf("application/pdf")) }, modifier = Modifier.fillMaxWidth(), enabled = items.isNotEmpty()) {
+                GlassButton(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth(), enabled = items.isNotEmpty()) {
                     Icon(Icons.Rounded.Approval, null)
                     Spacer(Modifier.width(10.dp))
-                    Text(stringResource(R.string.sign_place_pdf), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.sign_place_doc), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                 }
             }
         },
@@ -212,7 +229,7 @@ fun SignaturesScreen(onBack: () -> Unit, onExtract: () -> Unit, onDraw: () -> Un
             }
             items(items, key = { it.absolutePath }) { f ->
                 val bmp = rememberFileBitmap(f)
-                GlassCard(modifier = Modifier.combinedClickable(onClick = {}, onLongClick = { deleteTarget = f })) {
+                GlassCard(modifier = Modifier.combinedClickable(onClick = { uz.kitobskaner.ui.components.shareFile(context, f, "image/png") }, onLongClick = { deleteTarget = f })) {
                     Column(Modifier.padding(10.dp)) {
                         Box(
                             Modifier
@@ -229,6 +246,7 @@ fun SignaturesScreen(onBack: () -> Unit, onExtract: () -> Unit, onDraw: () -> Un
                                 stringResource(if (store.isStamp(f)) R.string.sign_kind_stamp else R.string.sign_kind_sign),
                                 style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f)
                             )
+                            IconButton(onClick = { uz.kitobskaner.ui.components.shareFile(context, f, "image/png") }) { Icon(Icons.Rounded.IosShare, stringResource(R.string.share)) }
                             IconButton(onClick = { deleteTarget = f }) { Icon(Icons.Rounded.Delete, null) }
                         }
                     }
@@ -251,138 +269,6 @@ private fun ActionTile(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
             Spacer(Modifier.height(10.dp))
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 2)
-        }
-    }
-}
-
-// ---------------------------------------------------------------- rasmdan ajratish
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ExtractScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
-    val store = App.instance.signatures
-    val scope = rememberCoroutineScope()
-    var source by remember { mutableStateOf<Bitmap?>(null) }
-    var result by remember { mutableStateOf<Bitmap?>(null) }
-    var stamp by remember { mutableStateOf(false) }
-    var color by remember { mutableStateOf(InkColor.ORIGINAL) }
-    var sensitivity by remember { mutableFloatStateOf(0.5f) }
-    var busy by remember { mutableStateOf(false) }
-    var cameraFile by remember { mutableStateOf<File?>(null) }
-
-    fun load(uri: Uri) {
-        scope.launch {
-            busy = true
-            source = withContext(Dispatchers.IO) { ImageUtils.decodeUri(context, uri, 1800) }
-            busy = false
-        }
-    }
-    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) load(u) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val f = cameraFile
-        if (ok && f != null) load(Uri.fromFile(f))
-    }
-    fun openCamera() {
-        val f = File(context.cacheDir, "camera/sign_${System.currentTimeMillis()}.jpg").apply { parentFile?.mkdirs() }
-        cameraFile = f
-        camera.launch(uz.kitobskaner.ui.components.fileUri(context, f))
-    }
-
-    LaunchedEffect(source, stamp, color, sensitivity) {
-        val s = source ?: return@LaunchedEffect
-        delay(120)
-        busy = true
-        result = withContext(Dispatchers.Default) { InkExtractor.extract(s, sensitivity, stamp, color) }
-        busy = false
-    }
-    val saved = stringResource(R.string.saved_ok)
-
-    Scaffold(
-        containerColor = Color.Transparent,
-        topBar = {
-            CenterAlignedTopAppBar(
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null) } },
-                title = { Text(stringResource(R.string.sign_extract)) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-            )
-        },
-        bottomBar = {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(16.dp)
-            ) {
-                GlassButton(
-                    onClick = {
-                        val r = result ?: return@GlassButton
-                        scope.launch {
-                            store.save(r, if (stamp) "stamp" else "sign")
-                            toast(context, saved)
-                            onBack()
-                        }
-                    },
-                    enabled = result != null && !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(stringResource(R.string.save), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium) }
-            }
-        },
-    ) { pad ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(pad)
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            GlassCard(Modifier.fillMaxWidth().weight(1f)) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(10.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .checkerboard(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val r = result
-                    if (r != null) Image(r.asImageBitmap(), null, Modifier.fillMaxSize().padding(12.dp), contentScale = ContentScale.Fit)
-                    else if (source == null) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(stringResource(R.string.sign_extract_hint), style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
-                    }
-                    if (busy) CircularProgressIndicator()
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GlassButton(onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    modifier = Modifier.weight(1f), filled = false) {
-                    Icon(Icons.Rounded.PhotoLibrary, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.src_gallery_short))
-                }
-                GlassButton(onClick = { openCamera() }, modifier = Modifier.weight(1f), filled = false) {
-                    Icon(Icons.Rounded.CameraAlt, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.src_camera))
-                }
-            }
-            if (source != null) {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    SegmentedButton(selected = !stamp, onClick = { stamp = false }, shape = SegmentedButtonDefaults.itemShape(0, 2)) {
-                        Text(stringResource(R.string.sign_kind_sign))
-                    }
-                    SegmentedButton(selected = stamp, onClick = { stamp = true }, shape = SegmentedButtonDefaults.itemShape(1, 2)) {
-                        Text(stringResource(R.string.sign_kind_stamp))
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        InkColor.ORIGINAL to R.string.f_original, InkColor.BLUE to R.string.ink_blue,
-                        InkColor.BLACK to R.string.ink_black, InkColor.RED to R.string.ink_red,
-                    ).forEach { (c, l) ->
-                        FilterChip(selected = color == c, onClick = { color = c }, label = { Text(stringResource(l)) })
-                    }
-                }
-                Text(stringResource(R.string.sign_sensitivity), style = MaterialTheme.typography.labelLarge)
-                Slider(value = sensitivity, onValueChange = { sensitivity = it })
-            }
         }
     }
 }
@@ -518,190 +404,23 @@ private fun renderStrokes(strokes: List<Pair<List<Offset>, Pair<Color, Float>>>,
     return Bitmap.createBitmap(bmp, x0, y0, x1 - x0, y1 - y0)
 }
 
-// ---------------------------------------------------------------- PDF'ga joylash
-
-private class Placed(val file: File, val aspect: Float, page: Int) {
-    var page by mutableIntStateOf(page)
-    var cx by mutableFloatStateOf(0.5f)
-    var cy by mutableFloatStateOf(0.75f)
-    var w by mutableFloatStateOf(0.32f)
-    var rot by mutableFloatStateOf(0f)
-}
-
+/** Saqlangan imzo yoki muhrni tanlash (Word/PowerPoint tahrirlagichi uchun). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlaceScreen(src: Uri, onBack: () -> Unit, onDone: (File) -> Unit) {
-    val context = LocalContext.current
-    val app = App.instance
-    val items by app.signatures.items.collectAsState()
-    val scope = rememberCoroutineScope()
-    var pageCount by remember { mutableIntStateOf(0) }
-    var pageIndex by remember { mutableIntStateOf(0) }
-    var pageBmp by remember { mutableStateOf<ImageBitmap?>(null) }
-    val placed = remember { mutableStateListOf<Placed>() }
-    var selected by remember { mutableStateOf<Placed?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    val name = remember(src) { PdfTools.displayName(context, src) }
-
-    val renderer = remember(src) {
-        try {
-            val fd: ParcelFileDescriptor? = context.contentResolver.openFileDescriptor(src, "r")
-            fd?.let { it to PdfRenderer(it) }
-        } catch (e: Exception) {
-            null
-        }
-    }
-    DisposableEffect(renderer) {
-        onDispose { renderer?.second?.close(); renderer?.first?.close() }
-    }
-    LaunchedEffect(renderer) { pageCount = renderer?.second?.pageCount ?: 0 }
-    LaunchedEffect(renderer, pageIndex) {
-        val r = renderer?.second ?: return@LaunchedEffect
-        pageBmp = withContext(Dispatchers.IO) {
-            synchronized(r) {
-                r.openPage(pageIndex).use { p ->
-                    val k = 1400f / p.width
-                    val b = Bitmap.createBitmap(1400, (p.height * k).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-                    b.eraseColor(android.graphics.Color.WHITE)
-                    p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    b.asImageBitmap()
-                }
-            }
-        }
-    }
-    val err = stringResource(R.string.error)
-
-    Scaffold(
-        containerColor = Color.Transparent,
-        topBar = {
-            CenterAlignedTopAppBar(
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null) } },
-                title = { Text(if (pageCount > 0) "${pageIndex + 1} / $pageCount" else stringResource(R.string.sign_place_pdf)) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-            )
-        },
-        bottomBar = {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(items, key = { it.absolutePath }) { f ->
-                        val bmp = rememberFileBitmap(f)
-                        GlassCard(
-                            modifier = Modifier.size(width = 96.dp, height = 64.dp),
-                            shape = RoundedCornerShape(16.dp),
-                            onClick = {
-                                val b = bmp ?: return@GlassCard
-                                val p = Placed(f, b.width.toFloat() / b.height, pageIndex)
-                                placed += p; selected = p
-                            },
-                        ) {
-                            if (bmp != null) Image(bmp, null, Modifier.fillMaxSize().padding(6.dp), contentScale = ContentScale.Fit)
-                        }
-                    }
-                }
-                GlassButton(
-                    onClick = {
-                        busy = true
-                        scope.launch {
-                            try {
-                                val out = app.exporter.uniqueFile(app.exporter.safeName("$name (imzolangan)"), "pdf")
-                                PdfSigner.apply(context, src, placed.map {
-                                    Placement(it.page, it.file, it.cx, it.cy, it.w, it.aspect, it.rot)
-                                }, out)
-                                app.exporter.refreshFiles()
-                                onDone(out)
-                            } catch (e: Throwable) {
-                                toast(context, err + ": " + (e.message ?: ""))
-                            } finally {
-                                busy = false
-                            }
-                        }
-                    },
-                    enabled = placed.isNotEmpty() && !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(stringResource(R.string.save), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium) }
-            }
-        },
-    ) { pad ->
-        Box(
-            Modifier
-                .fillMaxSize()
-                .padding(pad),
-            contentAlignment = Alignment.Center,
-        ) {
-            val bmp = pageBmp
-            if (renderer == null) Text(stringResource(R.string.err_pdf))
-            else if (bmp == null) CircularProgressIndicator()
-            else BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-                val aspect = bmp.width.toFloat() / bmp.height
-                val density = LocalDensity.current
-                val boxW = min(maxWidth.value, maxHeight.value * aspect)
-                val pw = with(density) { boxW.dp.toPx() }
-                val ph = pw / aspect
-                Box(
-                    Modifier
-                        .size(boxW.dp, (boxW / aspect).dp)
-                        .background(Color.White)
-                        .pointerInput(Unit) { detectTapGestures { selected = null } }
-                ) {
-                    Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
-                    placed.filter { it.page == pageIndex }.forEach { pl ->
-                        val sb = rememberFileBitmap(pl.file)
-                        val iw = pl.w * pw
-                        val ih = iw / pl.aspect
-                        Box(
-                            Modifier
-                                .offset { IntOffset((pl.cx * pw - iw / 2).roundToInt(), (pl.cy * ph - ih / 2).roundToInt()) }
-                                .size(with(density) { iw.toDp() }, with(density) { ih.toDp() })
-                                .graphicsLayer { rotationZ = pl.rot }
-                                .then(
-                                    if (selected === pl) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp))
-                                    else Modifier
-                                )
-                                .pointerInput(pl) {
-                                    detectTransformGestures { _, pan, zoom, rotation ->
-                                        selected = pl
-                                        pl.cx = (pl.cx + pan.x / pw).coerceIn(0f, 1f)
-                                        pl.cy = (pl.cy + pan.y / ph).coerceIn(0f, 1f)
-                                        pl.w = (pl.w * zoom).coerceIn(0.05f, 1f)
-                                        pl.rot += rotation
-                                    }
-                                }
-                        ) {
-                            if (sb != null) Image(sb, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
-                            if (selected === pl) Box(
-                                Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(12.dp, (-12).dp)
-                                    .size(26.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.error)
-                                    .clickable { placed.remove(pl); selected = null },
-                                contentAlignment = Alignment.Center
-                            ) { Icon(Icons.Rounded.Close, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
-                        }
+fun SignaturePicker(onDismiss: () -> Unit, onPick: (File) -> Unit) {
+    val items by App.instance.signatures.items.collectAsState()
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 24.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.sign_library), style = MaterialTheme.typography.titleLarge)
+            if (items.isEmpty()) Text(stringResource(R.string.sign_none_yet), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(items, key = { it.absolutePath }) { f ->
+                    val bmp = rememberFileBitmap(f)
+                    GlassCard(Modifier.size(130.dp, 90.dp).checkerboard(), onClick = { onPick(f) }) {
+                        if (bmp != null) Image(bmp, null, Modifier.fillMaxSize().background(Color.White).padding(8.dp), contentScale = ContentScale.Fit)
                     }
                 }
             }
-            if (pageCount > 1) {
-                Row(Modifier.align(Alignment.CenterStart)) {
-                    IconButton(onClick = { if (pageIndex > 0) pageIndex-- }) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, null) }
-                }
-                Row(Modifier.align(Alignment.CenterEnd)) {
-                    IconButton(onClick = { if (pageIndex < pageCount - 1) pageIndex++ }) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) }
-                }
-            }
-            if (items.isEmpty()) Text(
-                stringResource(R.string.sign_empty_hint),
-                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
-    if (busy) ProgressDialog(stringResource(R.string.preparing), null)
 }

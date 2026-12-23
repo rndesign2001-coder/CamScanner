@@ -140,7 +140,7 @@ fun ProjectScreen(
             importing = 0 to uris.size
             val added = repo.addPages(projectId, uris, splitSpreads = App.instance.settings.value.scanMode == uz.kitobskaner.data.ScanMode.SPREAD) { d, t -> importing = d to t }
             importing = null
-            if (added > 0) OcrWorker.start(context, projectId)
+            if (added > 0) { if (App.instance.settings.value.autoOcr) OcrWorker.start(context, projectId) }
             else android.widget.Toast.makeText(context, context.getString(R.string.err_images), android.widget.Toast.LENGTH_LONG).show()
         }
     }
@@ -148,7 +148,7 @@ fun ProjectScreen(
     // yangi loyiha ochilganda OCR avtomatik boshlanadi
     LaunchedEffect(projectId) {
         val cur = repo.get(projectId)
-        if (cur != null && cur.pages.any { !it.ocrDone }) OcrWorker.start(context, projectId)
+        if (App.instance.settings.value.autoOcr && cur != null && cur.pages.any { !it.ocrDone }) OcrWorker.start(context, projectId)
     }
 
     Scaffold(

@@ -39,6 +39,9 @@ class ProjectRepository(private val context: Context, private val settings: Sett
 
     private var loaded = false
 
+    /** Zaxira tiklangandan keyin ro'yxatni diskdan qayta o'qish. */
+    suspend fun reload() { mutex.withLock { loaded = false }; ensureLoaded() }
+
     suspend fun ensureLoaded() = withContext(Dispatchers.IO) {
         mutex.withLock {
             if (loaded) return@withLock

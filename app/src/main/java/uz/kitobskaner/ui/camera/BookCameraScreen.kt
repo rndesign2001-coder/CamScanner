@@ -196,7 +196,7 @@ private class AutoShot(private val onProgress: (Float) -> Unit, private val onFi
 fun BookCameraScreen(projectId: String?, onBack: () -> Unit, onDone: (String) -> Unit, startMode: String = "book", onOther: (String) -> Unit = {}) {
     // "doc" — bir varaqli hujjat (avtomatik kesish), "book" — kitob (avtokadr, yoyilma)
     var mode by rememberSaveable { mutableStateOf(startMode) }
-    var crop by rememberSaveable { mutableStateOf(true) }
+    var crop by rememberSaveable { mutableStateOf(App.instance.settings.value.autoCrop) }
     var pending by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
@@ -230,7 +230,7 @@ fun BookCameraScreen(projectId: String?, onBack: () -> Unit, onDone: (String) ->
     fun takePhoto() {
         val f = File(context.cacheDir, "bookcam/${System.currentTimeMillis()}.jpg").apply { parentFile?.mkdirs() }
         capture.flashMode = if (flash) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
-        sound.play(MediaActionSound.SHUTTER_CLICK)
+        if (app.settings.value.shutterSound) sound.play(MediaActionSound.SHUTTER_CLICK)
         flashAnim = true
         capture.takePicture(
             ImageCapture.OutputFileOptions.Builder(f).build(),
@@ -273,7 +273,7 @@ fun BookCameraScreen(projectId: String?, onBack: () -> Unit, onDone: (String) ->
             }
             saving = false
             if (id != null) {
-                OcrWorker.start(context, id)
+                if (app.settings.value.autoOcr) OcrWorker.start(context, id)
                 onDone(id)
             } else toast(context, errImages)
         }

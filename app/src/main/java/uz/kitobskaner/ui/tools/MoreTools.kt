@@ -71,6 +71,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -195,15 +196,37 @@ fun IdCardScreen(onBack: () -> Unit, onDone: (File) -> Unit) {
 
 /** PDF'ga suv belgisi ("watermark") yoki sahifa raqamlari ("numbers"). */
 @Composable
-fun PdfStampScreen(mode: String, onBack: () -> Unit, onDone: (File) -> Unit) {
+fun PdfStampScreen(mode: String, onBack: () -> Unit, onDone: (File) -> Unit, initial: String? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val mark = mode == "watermark"
-    var file by rememberSaveable { mutableStateOf<String?>(null) }
+    var file by rememberSaveable { mutableStateOf(initial) } // doim PDF (Word/Excel/rasm avval PDF'ga aylantiriladi)
     var busy by remember { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) file = u.toString() }
-    var asked by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) { if (!asked) { asked = true; picker.launch(arrayOf("application/pdf")) } }
+    val convErr = stringResource(R.string.convert_failed)
+    val passMsg = stringResource(R.string.pdf_password_first)
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
+        if (u != null) scope.launch(Dispatchers.Main) {
+            busy = true
+            try { file = uz.kitobskaner.pdf.PdfSource.of(context, u).toString() }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: uz.kitobskaner.pdf.PdfSource.PasswordException) { toast(context, passMsg) }
+            catch (e: Throwable) { toast(context, convErr) }
+            finally { busy = false }
+        }
+    }
+    var asked by rememberSaveable { mutableStateOf(initial != null) }
+    LaunchedEffect(Unit) { if (!asked) { asked = true; picker.launch(arrayOf("*/*")) } }
+
+    var useImage by rememberSaveable { mutableStateOf(false) }
+    var imageUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var image by remember { mutableStateOf<Bitmap?>(null) }
+    var imageW by rememberSaveable { mutableFloatStateOf(.5f) }
+    var pages by rememberSaveable { mutableIntStateOf(0) }
+    var pickSign by remember { mutableStateOf(false) }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) imageUri = u.toString() }
+    LaunchedEffect(imageUri) { image = imageUri?.let { u -> withContext(Dispatchers.IO) { ImageUtils.decodeUri(context, Uri.parse(u), 1200) } } }
+    var page by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(file) { page = file?.let { uz.kitobskaner.pdf.PdfSource.firstPage(context, Uri.parse(it), 900) } }
 
     val defText = stringResource(R.string.wm_default)
     var text by rememberSaveable { mutableStateOf(defText) }
@@ -218,9 +241,11 @@ fun PdfStampScreen(mode: String, onBack: () -> Unit, onDone: (File) -> Unit) {
     var start by rememberSaveable { mutableStateOf("1") }
     var skip by rememberSaveable { mutableStateOf(false) }
 
+    fun markOf() = PdfStamp.Mark(text.trim(), if (tiled) size * .45f else size, opacity, angle, tiled, color, if (useImage) image else null, imageW, pages)
+
     val err = stringResource(R.string.pdfop_error)
     val title = stringResource(if (mark) R.string.tool_watermark else R.string.tool_numbers)
-    ToolFrame(title, onBack, stringResource(R.string.save), file != null && !busy && (if (mark) text.isNotBlank() else start.toIntOrNull() != null), {
+    ToolFrame(title, onBack, stringResource(R.string.save), file != null && !busy && (if (mark) (if (useImage) image != null else text.isNotBlank()) else start.toIntOrNull() != null), {
         busy = true
         scope.launch {
             try {
@@ -229,7 +254,7 @@ fun PdfStampScreen(mode: String, onBack: () -> Unit, onDone: (File) -> Unit) {
                 val out = ex.uniqueFile(ex.safeName(PdfTools.displayName(context, u) + " ($title)"), "pdf")
                 PdfEdit.stamp(
                     context, u,
-                    if (mark) PdfStamp.Mark(text.trim(), if (tiled) size * .45f else size, opacity, angle, tiled, color) else null,
+                    if (mark) markOf() else null,
                     if (mark) null else PdfStamp.Numbers(style, pos, 11f, start.toInt(), skip), out,
                 )
                 ex.refreshFiles()
@@ -241,21 +266,41 @@ fun PdfStampScreen(mode: String, onBack: () -> Unit, onDone: (File) -> Unit) {
             }
         }
     }) {
-        GlassButton(onClick = { picker.launch(arrayOf("application/pdf")) }, filled = false, modifier = Modifier.fillMaxWidth()) {
-            Text(file?.let { PdfTools.displayName(context, Uri.parse(it)) } ?: stringResource(R.string.choose_pdf), maxLines = 1)
+        GlassButton(onClick = { picker.launch(arrayOf("*/*")) }, filled = false, modifier = Modifier.fillMaxWidth()) {
+            Text(file?.let { PdfTools.displayName(context, Uri.parse(it)) } ?: stringResource(R.string.choose_document), maxLines = 1)
         }
         if (mark) {
-            OutlinedTextField(text, { text = it.replace("\n", " ").take(60) }, label = { Text(stringResource(R.string.wm_text)) }, singleLine = true, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth())
-            Box(Modifier.fillMaxWidth().aspectRatio(1.6f).clip(RoundedCornerShape(18.dp)).background(Color.White).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
-                Text(text, color = Color(0xFF000000.toInt() or color).copy(alpha = opacity), fontWeight = FontWeight.Bold, fontSize = androidx.compose.ui.unit.TextUnit(size * .4f, androidx.compose.ui.unit.TextUnitType.Sp), maxLines = 1, modifier = Modifier.rotate(-angle))
+            // jonli ko'rinish: hujjatning birinchi sahifasi ustida, PDF'ga yoziladigan hisob bilan
+            val pg = page
+            val pw = 595f; val ph = if (pg != null) pw * pg.height / pg.width else 842f
+            val tf = remember { try { android.graphics.Typeface.createFromAsset(context.assets, "fonts/NotoSans-Bold.ttf") } catch (_: Exception) { android.graphics.Typeface.DEFAULT_BOLD } }
+            val m = markOf()
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                androidx.compose.foundation.Canvas(Modifier.fillMaxWidth(if (ph > pw) .62f else .95f).aspectRatio(pw / ph).clip(RoundedCornerShape(6.dp)).background(Color.White).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))) {
+                    val c = drawContext.canvas.nativeCanvas
+                    if (pg != null) c.drawBitmap(pg, null, android.graphics.RectF(0f, 0f, this.size.width, this.size.height), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                    if (!useImage || image != null) if (pages != 2) PdfStamp.preview(c, pw, ph, this.size.width / pw, tf, m)
+                }
             }
+            Pick(stringResource(R.string.wm_kind), listOf(false to stringResource(R.string.wm_kind_text), true to stringResource(R.string.wm_kind_image)), useImage) { useImage = it }
+            if (useImage) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassButton(onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, filled = image == null, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.wm_pick_image)) }
+                    GlassButton(onClick = { pickSign = true }, filled = false, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.sign_kind_stamp)) }
+                }
+                Text(stringResource(R.string.size_label) + "  ${(imageW * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
+                Slider(imageW, { imageW = it }, valueRange = .1f..1f)
+            } else OutlinedTextField(text, { text = it.replace("\n", " ").take(60) }, label = { Text(stringResource(R.string.wm_text)) }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+            Pick(stringResource(R.string.wm_pages), listOf(0 to stringResource(R.string.on_all_pages), 1 to stringResource(R.string.wm_first), 2 to stringResource(R.string.wm_not_first)), pages) { pages = it }
             Pick(stringResource(R.string.wm_layout), listOf(false to stringResource(R.string.wm_single), true to stringResource(R.string.wm_tiled)), tiled) { tiled = it }
             Pick(stringResource(R.string.wm_angle), listOf(0f to "0°", 30f to "30°", 45f to "45°", 90f to "90°"), angle) { angle = it }
-            Text(stringResource(R.string.text_size) + "  ${size.toInt()}", style = MaterialTheme.typography.labelLarge)
-            Slider(size, { size = it }, valueRange = 24f..140f)
+            if (!useImage) {
+                Text(stringResource(R.string.text_size) + "  ${size.toInt()}", style = MaterialTheme.typography.labelLarge)
+                Slider(size, { size = it }, valueRange = 24f..140f)
+            }
             Text(stringResource(R.string.wm_opacity) + "  ${(opacity * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
             Slider(opacity, { opacity = it }, valueRange = .05f..1f)
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (!useImage) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 for (c in listOf(0xE5484D, 0x2563EB, 0x16A36A, 0x858B98, 0x17191F)) Box(
                     Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF000000.toInt() or c)).border(if (c == color) 4.dp else 0.dp, if (c == color) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, CircleShape).clickable { color = c },
                 )
@@ -272,6 +317,7 @@ fun PdfStampScreen(mode: String, onBack: () -> Unit, onDone: (File) -> Unit) {
             }
         }
     }
+    if (pickSign) uz.kitobskaner.ui.sign.SignaturePicker(onDismiss = { pickSign = false }) { f -> pickSign = false; imageUri = Uri.fromFile(f).toString() }
     if (busy) ProgressDialog(stringResource(R.string.preparing), null)
 }
 

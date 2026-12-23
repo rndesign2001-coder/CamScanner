@@ -20,9 +20,10 @@ object InkExtractor {
     /**
      * @param sensitivity 0..1 — yuqori qiymat xira chiziqlarni ham oladi
      * @param stampMode muhr rejimi: rangli siyohni afzal ko'radi, qora matnni susaytiradi
+     * @param clean 0..1 — mayda dog' va begona belgilarni olib tashlash darajasi
      * @param recolor siyohni bir xil toza rangga bo'yash (ORIGINAL — asl rangi)
      */
-    fun extract(src: Bitmap, sensitivity: Float, stampMode: Boolean, recolor: InkColor): Bitmap {
+    fun extract(src: Bitmap, sensitivity: Float, stampMode: Boolean, recolor: InkColor, clean: Float = 0f): Bitmap {
         val w = src.width
         val h = src.height
         val gray = ImageProcessing.toGray(src)
@@ -71,14 +72,15 @@ object InkExtractor {
                 Color.rgb((rr * 0.82f).toInt(), (gg * 0.82f).toInt(), (bb * 0.82f).toInt())
             } else target
             out[i] = (a shl 24) or (color and 0x00FFFFFF)
-            if (a > 40) {
-                val x = i % w
-                val y = i / w
-                if (x < minX) minX = x
-                if (x > maxX) maxX = x
-                if (y < minY) minY = y
-                if (y > maxY) maxY = y
-            }
+        }
+        if (clean > 0f) despeckle(out, w, h, clean)
+        for (i in out.indices) if (out[i] ushr 24 > 40) {
+            val x = i % w
+            val y = i / w
+            if (x < minX) minX = x
+            if (x > maxX) maxX = x
+            if (y < minY) minY = y
+            if (y > maxY) maxY = y
         }
         val full = Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
         if (maxX < 0) return full
@@ -90,5 +92,54 @@ object InkExtractor {
         val cropped = Bitmap.createBitmap(full, x0, y0, x1 - x0, y1 - y0)
         if (cropped !== full) full.recycle()
         return cropped
+    }
+
+    /** Eng katta chiziqqa nisbatan juda kichik alohida bo'laklar (dog', chang, harf qoldig'i) o'chiriladi. */
+    private fun despeckle(px: IntArray, w: Int, h: Int, level: Float) {
+        val id = IntArray(px.size)
+        val stack = IntArray(px.size)
+        val area = ArrayList<Int>().apply { add(0) }
+        for (s in px.indices) {
+            if (id[s] != 0 || px[s] ushr 24 <= 24) continue
+            val n = area.size
+            var top = 0; var cnt = 0
+            stack[top++] = s; id[s] = n
+            while (top > 0) {
+                val i = stack[--top]; cnt++
+                val x = i % w; val y = i / w
+                for (dy in -1..1) for (dx in -1..1) {
+                    val nx = x + dx; val ny = y + dy
+                    if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue
+                    val j = ny * w + nx
+                    if (id[j] == 0 && px[j] ushr 24 > 24) { id[j] = n; stack[top++] = j }
+                }
+            }
+            area += cnt
+        }
+        val min = 6 + (area.max() * .05f * level).toInt()
+        val keep = BooleanArray(area.size) { it > 0 && area[it] >= min }
+        for (i in px.indices) {
+            if (px[i] ushr 24 == 0 || keep[id[i]]) continue
+            // chiziq chetidagi yarim shaffof piksellar qoladi — chet tekis ko'rinadi
+            val x = i % w; val y = i / w
+            var near = false
+            if (id[i] == 0) for (dy in -1..1) for (dx in -1..1) {
+                val nx = x + dx; val ny = y + dy
+                if (nx in 0 until w && ny in 0 until h && keep[id[ny * w + nx]]) near = true
+            }
+            if (!near) px[i] = 0
+        }
+    }
+
+    /** Shaffof chetlarni kesib tashlaydi (o'chirg'ichdan keyin). Hech narsa qolmagan bo'lsa — null. */
+    fun trim(b: Bitmap): Bitmap? {
+        val w = b.width; val h = b.height
+        val px = IntArray(w * h).also { b.getPixels(it, 0, w, 0, 0, w, h) }
+        var x0 = w; var y0 = h; var x1 = -1; var y1 = -1
+        for (i in px.indices) if (px[i] ushr 24 > 24) { val x = i % w; val y = i / w; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+        if (x1 < 0) return null
+        val p = 6
+        x0 = max(0, x0 - p); y0 = max(0, y0 - p); x1 = min(w - 1, x1 + p); y1 = min(h - 1, y1 + p)
+        return Bitmap.createBitmap(b, x0, y0, x1 - x0 + 1, y1 - y0 + 1)
     }
 }

@@ -26,6 +26,7 @@ data class Placement(
     val w: Float,
     val aspect: Float,
     val rotation: Float,
+    val opacity: Float = 1f,
 )
 
 object PdfSigner {
@@ -65,6 +66,7 @@ object PdfSigner {
                     // markazga ko'chib, burib, rasmni chizamiz (PDF'da Y yuqoriga o'sadi)
                     cs.transform(Matrix.getTranslateInstance(vx, viewH - vy))
                     cs.transform(Matrix.getRotateInstance(Math.toRadians(-p.rotation.toDouble()), 0f, 0f))
+                    if (p.opacity < 1f) cs.setGraphicsStateParameters(com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState().apply { nonStrokingAlphaConstant = p.opacity })
                     cs.drawImage(img, -w / 2f, -h / 2f, w, h)
                 }
             }

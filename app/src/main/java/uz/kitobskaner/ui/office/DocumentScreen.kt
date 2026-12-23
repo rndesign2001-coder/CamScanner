@@ -62,6 +62,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AddToPhotos
 import androidx.compose.material.icons.rounded.Approval
+import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.Delete
@@ -221,6 +222,7 @@ fun DocumentScreen(
     onOpenFile: (File) -> Unit,
     onSign: (Uri) -> Unit,
     onCompress: (String) -> Unit,
+    onWatermark: (Uri) -> Unit = {},
     startEditing: Boolean = false,
     onPdfPages: (Uri) -> Unit = {},
     onPdfAnnotate: (Uri) -> Unit = {},
@@ -758,6 +760,23 @@ fun DocumentScreen(
     fun printWeb() = web.print(context, base) { web.onLoaded?.invoke() }
 
     /** Joriy hujjatni (saqlanmagan o'zgarishlar bilan) boshqa formatga aylantiradi. */
+    /** Hujjatning PDF nusxasini tayyorlab, imzo yoki suv belgisi oynasini ochadi (asl fayl o'zgarmaydi). */
+    fun viaPdf(open: (Uri) -> Unit) {
+        scope.launch {
+            busy = true
+            try {
+                val b = (if (office) pending() else null) ?: readOriginal()
+                open(uz.kitobskaner.pdf.PdfSource.fromBytes(context, b, kind, base))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                toast(context, convertFailed + ": " + (e.message ?: e.javaClass.simpleName))
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     fun convertTo(target: String) {
         scope.launch {
             busy = true
@@ -819,9 +838,9 @@ fun DocumentScreen(
         }
     }
 
-    fun insertImage(u: Uri) {
+    fun insertImage(u: Uri, maxPt: Float = 420f) {
         scope.launch {
-            val r = withContext(Dispatchers.Default) { prepareImage(context, u) } ?: return@launch
+            val r = withContext(Dispatchers.Default) { prepareImage(context, u, maxPt) } ?: return@launch
             val k = "${++imgSeq}"
             newImages[k] = r.bytes
             val src = "data:image/jpeg;base64," + android.util.Base64.encodeToString(r.bytes, android.util.Base64.NO_WRAP)
@@ -829,6 +848,11 @@ fun DocumentScreen(
             web.eval("$fn('$k','$src',${r.wPt},${r.hPt})") { res -> if (res != "true") { newImages.remove(k); toast(context, needCursorMsg) } }
         }
     }
+
+    var pickSign by remember { mutableStateOf(false) }
+    if (pickSign) uz.kitobskaner.ui.sign.SignaturePicker(onDismiss = { pickSign = false }) { f -> pickSign = false; insertImage(Uri.fromFile(f), if (app.signatures.isStamp(f)) 110f else 130f) }
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(Unit) { view.keepScreenOn = app.settings.value.keepScreenOn; onDispose { view.keepScreenOn = false } }
 
     fun discardAnd(action: () -> Unit) {
         scope.launch {
@@ -975,6 +999,10 @@ fun DocumentScreen(
                                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                     DropdownMenuItem(text = { Text(stringResource(R.string.pdf_pages)) }, leadingIcon = { Icon(Icons.Rounded.Description, null) },
                                         onClick = { menu = false; onPdfPages(src) })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.sign_doc)) }, leadingIcon = { Icon(Icons.Rounded.Approval, null) },
+                                        onClick = { menu = false; onSign(src) })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.tool_watermark)) }, leadingIcon = { Icon(Icons.Rounded.Opacity, null) },
+                                        onClick = { menu = false; onWatermark(src) })
                                     DropdownMenuItem(text = { Text(stringResource(R.string.pdf_annotate)) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) },
                                         onClick = { menu = false; onPdfAnnotate(src) })
                                     DropdownMenuItem(text = { Text(stringResource(R.string.copy_page_text)) }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
@@ -1042,6 +1070,10 @@ fun DocumentScreen(
                                 leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) },
                                 onClick = { menu = false; convertTo("pdf") },
                             )
+                            if (OfficeConvert.pdfSources(kind)) {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.sign_doc)) }, leadingIcon = { Icon(Icons.Rounded.Approval, null) }, onClick = { menu = false; viaPdf(onSign) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.tool_watermark)) }, leadingIcon = { Icon(Icons.Rounded.Opacity, null) }, onClick = { menu = false; viaPdf(onWatermark) })
+                            }
                             if (OfficeConvert.docxSources(kind)) DropdownMenuItem(
                                 text = { Text(stringResource(R.string.to_docx)) },
                                 leadingIcon = { Icon(Icons.Rounded.Description, null) },
@@ -1168,6 +1200,7 @@ fun DocumentScreen(
                         onDupSlide = { slideOp(true) },
                         onDelSlide = { slideOp(false) },
                         onImage = { imagePicker.launch("image/*") },
+                        onSignature = { pickSign = true },
                         onDialog = { d ->
                             when (d) {
                                 "count" -> web.eval("QO.stats()") { statsJson = jsString(it); dialog = d }
@@ -1417,7 +1450,7 @@ private fun jsLit(s: String) = Json.encodeToString(JsonPrimitive.serializer(), J
 private class PreparedImage(val bytes: ByteArray, val wPt: Int, val hPt: Int)
 
 /** Rasmni hujjatga qo'yish uchun tayyorlaydi: EXIF burilishi, 1600 px gacha, JPEG 85%. */
-private fun prepareImage(context: android.content.Context, u: Uri): PreparedImage? = try {
+private fun prepareImage(context: android.content.Context, u: Uri, maxPt: Float): PreparedImage? = try {
     val raw = context.contentResolver.openInputStream(u)?.use { it.readBytes() } ?: throw IllegalStateException()
     val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
     android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size, o)
@@ -1433,9 +1466,11 @@ private fun prepareImage(context: android.content.Context, u: Uri): PreparedImag
     if (rot != 0f) bmp = android.graphics.Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, android.graphics.Matrix().apply { postRotate(rot) }, true)
     val scale = minOf(1f, 1600f / maxOf(bmp.width, bmp.height))
     if (scale < 1f) bmp = android.graphics.Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true)
+    // JPEG shaffoflikni bilmaydi: shaffof joylar qora emas, oq bo'lsin
+    if (bmp.hasAlpha()) bmp = android.graphics.Bitmap.createBitmap(bmp.width, bmp.height, android.graphics.Bitmap.Config.ARGB_8888).also { it.eraseColor(android.graphics.Color.WHITE); android.graphics.Canvas(it).drawBitmap(bmp, 0f, 0f, null) }
     val bo = java.io.ByteArrayOutputStream()
-    bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, bo)
-    val wPt = minOf(420f, bmp.width * 0.75f)
+    bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, if (maxPt < 420f) 95 else 85, bo)
+    val wPt = minOf(maxPt, bmp.width * 0.75f)
     PreparedImage(bo.toByteArray(), wPt.toInt(), (wPt * bmp.height / bmp.width).toInt())
 } catch (_: Exception) {
     null
@@ -1460,6 +1495,7 @@ private fun EditToolbar(
     onDupSlide: () -> Unit,
     onDelSlide: () -> Unit,
     onImage: () -> Unit,
+    onSignature: () -> Unit,
     onDialog: (String) -> Unit,
     onSlide: (String, String?) -> Unit = { _, _ -> },
     onTable: (String) -> Unit = {},
@@ -1578,6 +1614,7 @@ private fun EditToolbar(
                         }
                     }
                     LabeledTool(Icons.Rounded.Image, stringResource(R.string.insert_image)) { onImage() }
+                    LabeledTool(Icons.Rounded.Approval, stringResource(R.string.insert_sign)) { onSignature() }
                     LabeledTool(Icons.Rounded.HorizontalRule, stringResource(R.string.page_break)) { onJs("QO.insPB()") }
                     LabeledTool(Icons.Rounded.NoteAdd, stringResource(R.string.add_page)) { onJs("QO.addPage()") }
                 }
@@ -1608,6 +1645,7 @@ private fun EditToolbar(
                 if (ppt && t == 1) {
                     LabeledTool(Icons.Rounded.TextFields, stringResource(R.string.add_textbox)) { onAddBox() }
                     LabeledTool(Icons.Rounded.Image, stringResource(R.string.insert_image)) { onImage() }
+                    LabeledTool(Icons.Rounded.Approval, stringResource(R.string.insert_sign)) { onSignature() }
                     Box {
                         LabeledTool(Icons.Rounded.Category, stringResource(R.string.insert_shape)) { menu = "shape" }
                         DropdownMenu(expanded = menu == "shape", onDismissRequest = { menu = null }) {

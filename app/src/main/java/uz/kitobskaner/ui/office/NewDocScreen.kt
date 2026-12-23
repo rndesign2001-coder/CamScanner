@@ -64,7 +64,7 @@ import uz.kitobskaner.ui.components.toast
 import uz.kitobskaner.ui.theme.GlassButton
 
 /** Oxirgi tanlangan sozlamalar keyingi safar uchun eslab qolinadi. */
-private class NewDocPrefs(c: Context) {
+internal class NewDocPrefs(c: Context) {
     private val p = c.getSharedPreferences("newdoc", Context.MODE_PRIVATE)
     fun spec(kind: String): PageSpec {
         val sheet = kind == "xlsx"

@@ -784,7 +784,7 @@ fun StorageCard(modifier: Modifier = Modifier) {
 private fun AppCard(modifier: Modifier, content: @Composable () -> Unit) = uz.kitobskaner.ui.components.BrandCard(modifier, content)
 
 /** Keshdagi bir soatdan eski vaqtinchalik nusxalar o'chiriladi; bo'shagan hajm qaytadi. */
-private fun cleanCache(c: Context): Long {
+internal fun cleanCache(c: Context): Long {
     val old = System.currentTimeMillis() - 3600_000L
     var n = 0L
     c.cacheDir.walkBottomUp().forEach { f ->
