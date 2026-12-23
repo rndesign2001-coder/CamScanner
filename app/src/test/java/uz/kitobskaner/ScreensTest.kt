@@ -100,7 +100,7 @@ class ScreensTest {
     @Test
     fun noAccess() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        tap("Fayllar"); waitText("Ruxsat berish"); shot("20_files_noaccess")
+        tap("Fayllar"); waitText(if (BuildConfig.PLAY) "Telefon papkalari" else "Ruxsat berish"); shot("20_files_noaccess")
         tap("Vositalar"); shot("21_tools")
         scenario.close()
     }
@@ -347,7 +347,7 @@ class ScreensTest {
         uz.kitobskaner.ui.settings.AppLock.unlock()
         App.instance.settingsStore.update { uz.kitobskaner.data.AppSettings(startTab = 1) }
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        waitText("Ruxsat berish")
+        waitText(if (BuildConfig.PLAY) "Telefon papkalari" else "Ruxsat berish")
         scenario.close()
         App.instance.settingsStore.update { uz.kitobskaner.data.AppSettings() }
     }

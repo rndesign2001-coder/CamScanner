@@ -793,4 +793,5 @@
     <string name="set_privacy_sub">Hujjatlaringiz telefoningizda qoladi</string>
     <string name="set_licenses">Ochiq kodli kutubxonalar</string>
     <string name="set_licenses_sub">Ilovada ishlatilgan dasturlar va shriftlar</string>
+    <string name="pick_folder">Papka tanlash</string>
 </resources>

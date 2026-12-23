@@ -792,4 +792,5 @@
     <string name="set_privacy_sub">Ваши документы остаются на телефоне</string>
     <string name="set_licenses">Библиотеки с открытым кодом</string>
     <string name="set_licenses_sub">Программы и шрифты в приложении</string>
+    <string name="pick_folder">Выбрать папку</string>
 </resources>

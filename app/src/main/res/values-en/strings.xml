@@ -792,4 +792,5 @@
     <string name="set_privacy_sub">Your documents stay on your phone</string>
     <string name="set_licenses">Open source libraries</string>
     <string name="set_licenses_sub">Software and fonts used in the app</string>
+    <string name="pick_folder">Choose folder</string>
 </resources>

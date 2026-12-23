@@ -470,7 +470,7 @@ fun FilesScreen(onOpen: (Uri) -> Unit, bottomPadding: Dp = 110.dp) {
                             val ask = DeviceFiles.canAsk
                             Text(stringResource(if (ask) R.string.access_title else R.string.folders_title), style = MaterialTheme.typography.titleMedium)
                             Text(stringResource(if (ask) R.string.access_text else R.string.folders_text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            GlassButton(onClick = { if (ask) askAccess() else pickFolder() }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(if (ask) R.string.access_grant else R.string.add_device_folder), fontWeight = FontWeight.SemiBold) }
+                            GlassButton(onClick = { if (ask) askAccess() else pickFolder() }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(if (ask) R.string.access_grant else R.string.pick_folder), fontWeight = FontWeight.SemiBold) }
                         }
                     }
                 }

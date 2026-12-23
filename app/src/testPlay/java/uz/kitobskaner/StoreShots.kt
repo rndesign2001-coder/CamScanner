@@ -56,16 +56,15 @@ class StoreShots {
         sh.receiveResult(req.intent, android.app.Activity.RESULT_OK, android.content.Intent().setData(android.net.Uri.fromFile(f)))
     }
 
-    private fun page(photo: Boolean) = Bitmap.createBitmap(1240, 1754, Bitmap.Config.ARGB_8888).also { b ->
+    private fun page() = Bitmap.createBitmap(1240, 1754, Bitmap.Config.ARGB_8888).also { b ->
         val c = Canvas(b); val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        c.drawColor(if (photo) Color.rgb(226, 222, 210) else Color.WHITE)
+        c.drawColor(Color.WHITE)
         p.color = Color.rgb(30, 34, 40); p.textSize = 54f; p.typeface = android.graphics.Typeface.DEFAULT_BOLD
         c.drawText("SHARTNOMA № 12", 380f, 200f, p)
         p.textSize = 32f; p.typeface = android.graphics.Typeface.DEFAULT
         val t = listOf("Toshkent shahri", "", "1. Ijrochi buyurtmachi topshirig‘iga ko‘ra xizmat ko‘rsatadi.", "2. Buyurtmachi bajarilgan ishni qabul qilib, haqini to‘laydi.",
             "3. Tomonlar majburiyatlarini o‘z vaqtida bajaradi.", "4. Nizolar kelishuv yo‘li bilan hal qilinadi.", "5. Shartnoma imzolangan kundan boshlab kuchga kiradi.", "", "", "Buyurtmachi: ____________________", "", "", "Ijrochi: ____________________")
         t.forEachIndexed { i, s -> c.drawText(s, 130f, 330f + i * 74f, p) }
-        if (photo) sign(c, 420f, 1130f)
     }
     private fun sign(c: Canvas, x: Float, y: Float) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(28, 58, 170); style = Paint.Style.STROKE; strokeWidth = 8f; strokeCap = Paint.Cap.ROUND }
@@ -93,7 +92,7 @@ class StoreShots {
         File(dir, "Xizmat xati.docx").writeBytes(NewDoc.word(NewDoc.Template.DOC_LETTER, PageSpec(), NewDoc.WordStyle(), "uz"))
         app.exporter.refreshFiles()
         fun png(n: String, b: Bitmap) = File(app.cacheDir, n).also { f -> f.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
-        val doc = png("Shartnoma.png", page(false)); val photo = png("imzo.png", Bitmap.createBitmap(page(true), 340, 1000, 640, 250))
+        val doc = png("Shartnoma.png", page()); val photo = png("imzo.png", Bitmap.createBitmap(640, 420, Bitmap.Config.ARGB_8888).also { sign(Canvas(it).apply { drawColor(Color.rgb(226, 222, 210)) }, 80f, 210f) })
         sc = ActivityScenario.launch(MainActivity::class.java)
         wait("Hujjat"); Thread.sleep(500); shot("1_home")
         tap("Fayllar"); wait("Telefon papkalari"); assertFalse(has("Ruxsat berish")); shot("2_files")
