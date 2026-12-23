@@ -28,6 +28,11 @@ jobs:
         with:
           path: app/src/main/assets/tessdata
           key: tessdata-best-eng-rus-uzb-uzbcyrl-v1
+      - name: Cache Robolectric
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-4.14.1-29-34-35
       - name: Test
         run: |
           chmod +x gradlew
