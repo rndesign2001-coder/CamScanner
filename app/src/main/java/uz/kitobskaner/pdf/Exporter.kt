@@ -36,9 +36,25 @@ fun mimeOf(file: File): String = when (file.extension.lowercase()) {
     "pdf" -> "application/pdf"
     "docx" -> ExportFormat.DOCX.mime
     "xlsx" -> ExportFormat.XLSX.mime
+    "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    "ppsx" -> "application/vnd.openxmlformats-officedocument.presentationml.slideshow"
+    "doc", "dot" -> "application/msword"
+    "xls", "xlt" -> "application/vnd.ms-excel"
+    "ppt", "pps" -> "application/vnd.ms-powerpoint"
+    "odt" -> "application/vnd.oasis.opendocument.text"
+    "ods" -> "application/vnd.oasis.opendocument.spreadsheet"
+    "odp" -> "application/vnd.oasis.opendocument.presentation"
+    "rtf" -> "application/rtf"
+    "csv" -> "text/csv"
+    "epub" -> "application/epub+zip"
+    "html", "htm" -> "text/html"
     "zip" -> "application/zip"
     "jpg", "jpeg" -> "image/jpeg"
-    "txt" -> "text/plain"
+    "png" -> "image/png"
+    "webp" -> "image/webp"
+    "gif" -> "image/gif"
+    "heic" -> "image/heic"
+    "txt", "md", "log" -> "text/plain"
     else -> "application/octet-stream"
 }
 

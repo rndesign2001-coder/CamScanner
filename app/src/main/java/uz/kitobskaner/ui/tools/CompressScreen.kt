@@ -205,7 +205,7 @@ fun CompressScreen(initialPath: String?, onBack: () -> Unit, onDone: (File) -> U
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color.White)
                 )
-                else Surface(onClick = { picker.launch(arrayOf("application/pdf")) }, shape = RoundedCornerShape(28.dp),
+                else Surface(onClick = { picker.launch(arrayOf("application/pdf")) }, shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.size(200.dp)) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Icon(Icons.Rounded.FileOpen, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
@@ -264,7 +264,7 @@ fun CompressScreen(initialPath: String?, onBack: () -> Unit, onDone: (File) -> U
             } else {
                 SizeRow(r.before, r.after, false)
                 AnimatedVisibility(visible = true, enter = fadeIn() + scaleIn()) {
-                    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.CheckCircle, null, tint = if (r.saved) Emerald else MaterialTheme.colorScheme.primary, modifier = Modifier.size(40.dp))
                             Spacer(Modifier.width(12.dp))

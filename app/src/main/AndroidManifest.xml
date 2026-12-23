@@ -9,7 +9,15 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
-        android:maxSdkVersion="28" />
+        android:maxSdkVersion="29"
+        tools:ignore="ScopedStorage" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+    <!-- Android 11+: papkalardagi hujjatlarni ko'rish va o'z joyiga saqlash (foydalanuvchi sozlamalarda yoqadi) -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage,AllFilesAccessPolicy" />
 
     <queries>
         <intent>
@@ -40,6 +48,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:largeHeap="true"
+        android:requestLegacyExternalStorage="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.KitobSkaner">
 
@@ -100,6 +109,24 @@
                 <data android:mimeType="application/json" />
                 <data android:mimeType="image/*" />
                 <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/x-pdf" />
+                <data android:mimeType="application/vnd.ms-word" />
+                <data android:mimeType="application/x-msword" />
+                <data android:mimeType="application/x-msexcel" />
+                <data android:mimeType="application/x-excel" />
+                <data android:mimeType="application/excel" />
+                <data android:mimeType="application/mspowerpoint" />
+                <data android:mimeType="application/x-mspowerpoint" />
+                <data android:mimeType="application/wps-office.docx" />
+                <data android:mimeType="application/wps-office.doc" />
+                <data android:mimeType="application/wps-office.xlsx" />
+                <data android:mimeType="application/wps-office.xls" />
+                <data android:mimeType="application/wps-office.pptx" />
+                <data android:mimeType="application/wps-office.ppt" />
+                <data android:mimeType="application/wps-office.pdf" />
+                <data android:mimeType="text/x-csv" />
+                <data android:mimeType="application/csv" />
+                <data android:mimeType="text/markdown" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -119,6 +146,24 @@
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="text/csv" />
                 <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/vnd.ms-word" />
+                <data android:mimeType="application/x-msword" />
+                <data android:mimeType="application/x-msexcel" />
+                <data android:mimeType="application/x-excel" />
+                <data android:mimeType="application/excel" />
+                <data android:mimeType="application/mspowerpoint" />
+                <data android:mimeType="application/x-mspowerpoint" />
+                <data android:mimeType="application/wps-office.docx" />
+                <data android:mimeType="application/wps-office.doc" />
+                <data android:mimeType="application/wps-office.xlsx" />
+                <data android:mimeType="application/wps-office.xls" />
+                <data android:mimeType="application/wps-office.pptx" />
+                <data android:mimeType="application/wps-office.ppt" />
+                <data android:mimeType="application/wps-office.pdf" />
+                <data android:mimeType="text/x-csv" />
+                <data android:mimeType="application/csv" />
+                <data android:mimeType="text/markdown" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND_MULTIPLE" />

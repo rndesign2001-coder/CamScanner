@@ -138,7 +138,7 @@ fun PdfOpsScreen(mode: String, onBack: () -> Unit, onDone: (File) -> Unit) {
         ) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(painterResource(if (merge) R.drawable.ic3d_merge else R.drawable.ic3d_lock), null, Modifier.size(64.dp))
+                    uz.kitobskaner.ui.components.AppIconView(if (merge) uz.kitobskaner.ui.components.AppIcon.MERGE else uz.kitobskaner.ui.components.AppIcon.LOCK, 64.dp)
                     Spacer(Modifier.width(14.dp))
                     Text(
                         stringResource(if (merge) R.string.merge_hint else R.string.protect_hint),
@@ -147,9 +147,9 @@ fun PdfOpsScreen(mode: String, onBack: () -> Unit, onDone: (File) -> Unit) {
                 }
             }
             itemsIndexed(files) { i, u ->
-                GlassCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                GlassCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Image(painterResource(R.drawable.ic3d_pdf), null, Modifier.size(40.dp))
+                        uz.kitobskaner.ui.components.AppIconView(uz.kitobskaner.ui.components.AppIcon.PDF, 40.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(PdfTools.displayName(context, u), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)

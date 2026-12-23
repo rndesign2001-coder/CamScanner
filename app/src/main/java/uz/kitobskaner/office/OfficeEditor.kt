@@ -23,6 +23,7 @@ import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import javax.xml.parsers.DocumentBuilderFactory
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /**
@@ -918,26 +919,82 @@ object OfficeEditor {
         return bo.toByteArray()
     }
 
-    /** Sahifa sozlamalari: yo'nalish, chegaralar (pt), sahifa raqamlari va yuqori kolontitul matni. */
-    fun pageSetup(bytes: ByteArray, landscape: Boolean, marginPt: Double, pageNumbers: Boolean, header: String?): ByteArray {
+    private val sectOrder = listOf("w:headerReference", "w:footerReference", "w:footnotePr", "w:endnotePr", "w:type", "w:pgSz", "w:pgMar", "w:paperSrc", "w:pgBorders", "w:lnNumType", "w:pgNumType", "w:cols", "w:formProt", "w:vAlign", "w:noEndnote", "w:titlePg", "w:textDirection", "w:bidi", "w:rtlGutter", "w:docGrid", "w:printerSettings", "w:sectPrChange")
+    private const val TW = 1440 / 25.4 // mm -> twip
+
+    internal fun zip(files: Map<String, ByteArray>): ByteArray {
+        val bo = ByteArrayOutputStream()
+        ZipOutputStream(bo).use { z -> for ((k, v) in files) { z.putNextEntry(ZipEntry(k)); z.write(v); z.closeEntry() } }
+        return bo.toByteArray()
+    }
+
+    internal fun unzip(b: ByteArray): LinkedHashMap<String, ByteArray> = readZip(b)
+
+    private fun sheetParts(pkg: Pkg) = pkg.files.keys.filter { it.matches(Regex("xl/worksheets/[^/]+\\.xml")) }.sorted()
+
+    /** Hujjatning hozirgi sahifa sozlamalari (Word yoki Excel, birinchi varaq). */
+    fun readPage(bytes: ByteArray, kind: String): PageSpec {
+        val pkg = Pkg(readZip(bytes))
+        if (kind == "xlsx") {
+            val d = sheetParts(pkg).firstOrNull()?.let { pkg.doc(it) } ?: return PageSpec(margins = Margins.SHEET)
+            val ws = d.documentElement
+            fun el(n: String) = ws.kids().firstOrNull { it.tagName.substringAfter(':') == n }
+            val ps = el("pageSetup"); val pm = el("pageMargins"); val po = el("printOptions")
+            fun mm(k: String, def: Double) = pm?.getAttribute(k)?.toDoubleOrNull()?.times(25.4) ?: def
+            val fit = el("sheetPr")?.kids()?.firstOrNull { it.tagName.substringAfter(':') == "pageSetUpPr" }?.getAttribute("fitToPage") in setOf("1", "true")
+            val code = ps?.getAttribute("paperSize")?.toIntOrNull()
+            return PageSpec(
+                if (code == null) Paper.A4 else Paper.entries.firstOrNull { it.xl == code }, ps?.getAttribute("orientation") == "landscape",
+                Margins(mm("top", 19.1), mm("right", 17.8), mm("bottom", 19.1), mm("left", 17.8)),
+                el("headerFooter")?.textContent?.contains("&P") == true, null, fit, po?.getAttribute("gridLines") in setOf("1", "true"),
+            )
+        }
+        val d = pkg.doc("word/document.xml") ?: return PageSpec()
+        val body = d.getElementsByTagName("w:body").item(0) as? Element ?: return PageSpec()
+        val sect = body.kids().lastOrNull { it.tagName == "w:sectPr" } ?: return PageSpec()
+        val sz = sect.kids().firstOrNull { it.tagName == "w:pgSz" }
+        val mar = sect.kids().firstOrNull { it.tagName == "w:pgMar" }
+        val w = sz?.getAttribute("w:w")?.toDoubleOrNull() ?: 11906.0
+        val h = sz?.getAttribute("w:h")?.toDoubleOrNull() ?: 16838.0
+        fun mm(k: String) = Math.abs(mar?.getAttribute(k)?.toDoubleOrNull() ?: 1440.0) / TW
+        return PageSpec(Paper.near(w / TW, h / TW), w > h, Margins(mm("w:top"), mm("w:right"), mm("w:bottom"), mm("w:left")), pageFooters(pkg, sect).isNotEmpty())
+    }
+
+    /** Sahifa raqami (PAGE maydoni) bor oddiy pastki kolontitul havolalari. */
+    private fun pageFooters(pkg: Pkg, sect: Element): List<Element> = sect.kids().filter { it.tagName == "w:footerReference" && it.getAttribute("w:type").let { t -> t == "default" || t.isEmpty() } }.filter { r ->
+        val id = r.getAttribute("r:id")
+        val rels = pkg.doc("word/_rels/document.xml.rels")?.getElementsByTagName("Relationship")
+        val t = rels?.let { l -> (0 until l.length).map { l.item(it) as Element }.firstOrNull { it.getAttribute("Id") == id }?.getAttribute("Target") }
+        t != null && pkg.files["word/" + t.removePrefix("/word/")]?.toString(Charsets.UTF_8)?.contains(Regex("[\\s\">]PAGE[\\s\"<]")) == true
+    }
+
+    /** Sahifa sozlamalari: qog'oz, yo'nalish, hoshiyalar, sahifa raqami va yuqori yozuv. Hujjatning hamma bo'limlariga qo'llanadi. */
+    fun pageSetup(bytes: ByteArray, kind: String, spec: PageSpec): ByteArray {
+        if (kind == "xlsx") return sheetSetup(bytes, spec)
         val pkg = Pkg(readZip(bytes))
         val d = pkg.doc("word/document.xml") ?: return bytes
         val body = d.getElementsByTagName("w:body").item(0) as? Element ?: return bytes
-        val sect = body.kids().lastOrNull { it.tagName == "w:sectPr" } ?: d.createElement("w:sectPr").also { body.appendChild(it) }
-        val order = listOf("w:headerReference", "w:footerReference", "w:footnotePr", "w:endnotePr", "w:type", "w:pgSz", "w:pgMar", "w:paperSrc", "w:pgBorders", "w:lnNumType", "w:pgNumType", "w:cols", "w:formProt", "w:vAlign", "w:noEndnote", "w:titlePg", "w:textDirection", "w:bidi", "w:rtlGutter", "w:docGrid", "w:printerSettings", "w:sectPrChange")
-        val sz = sect.ensure("w:pgSz", order)
-        var w = sz.getAttribute("w:w").toIntOrNull() ?: 11906
-        var h = sz.getAttribute("w:h").toIntOrNull() ?: 16838
-        if (landscape != (w > h)) { val t = w; w = h; h = t }
-        sz.setAttribute("w:w", w.toString()); sz.setAttribute("w:h", h.toString())
-        if (landscape) sz.setAttribute("w:orient", "landscape") else sz.removeAttribute("w:orient")
-        val mar = sect.ensure("w:pgMar", order)
-        val m = (marginPt * 20).roundToLong().toString()
-        for (k in listOf("w:top", "w:bottom", "w:left", "w:right")) mar.setAttribute(k, m)
-        if (!mar.hasAttribute("w:header")) mar.setAttribute("w:header", "708")
-        if (!mar.hasAttribute("w:footer")) mar.setAttribute("w:footer", "708")
-        if (!mar.hasAttribute("w:gutter")) mar.setAttribute("w:gutter", "0")
+        if (body.kids().none { it.tagName == "w:sectPr" }) body.appendChild(d.createElement("w:sectPr"))
+        val sects = d.getElementsByTagName("w:sectPr").let { l -> (0 until l.length).map { l.item(it) as Element } }
         ensureNs(d.documentElement, "xmlns:r" to R_NS)
+        for (sect in sects) {
+            val sz = sect.ensure("w:pgSz", sectOrder)
+            var w = sz.getAttribute("w:w").toDoubleOrNull()?.toInt() ?: 11906
+            var h = sz.getAttribute("w:h").toDoubleOrNull()?.toInt() ?: 16838
+            spec.paper?.let { p -> w = if (p == Paper.A4) 11906 else (p.w * TW).roundToInt(); h = if (p == Paper.A4) 16838 else (p.h * TW).roundToInt() }
+            if (spec.landscape != (w > h)) { val t = w; w = h; h = t }
+            sz.setAttribute("w:w", w.toString()); sz.setAttribute("w:h", h.toString()); sz.removeAttribute("w:code")
+            if (spec.landscape) sz.setAttribute("w:orient", "landscape") else sz.removeAttribute("w:orient")
+            val mar = sect.ensure("w:pgMar", sectOrder)
+            for ((k, v) in listOf("w:top" to spec.margins.top, "w:right" to spec.margins.right, "w:bottom" to spec.margins.bottom, "w:left" to spec.margins.left))
+                mar.setAttribute(k, (v * TW).roundToInt().toString())
+            // kolontitul hoshiyadan chiqib ketmasin
+            for ((k, v) in listOf("w:header" to spec.margins.top, "w:footer" to spec.margins.bottom)) {
+                val cur = mar.getAttribute(k).toDoubleOrNull() ?: 708.0
+                mar.setAttribute(k, minOf(cur, v * TW * .6).roundToInt().toString())
+            }
+            if (!mar.hasAttribute("w:gutter")) mar.setAttribute("w:gutter", "0")
+        }
         fun part(kind: String, xml: String) {
             var n = 1
             while (pkg.files.containsKey("word/${kind}_qo$n.xml")) n++
@@ -946,18 +1003,91 @@ object OfficeEditor {
             addOverride(pkg, "/$path", "application/vnd.openxmlformats-officedocument.wordprocessingml.$kind+xml")
             val rid = addRel(pkg, "word/document.xml", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/$kind", "${kind}_qo$n.xml")
             val refName = if (kind == "header") "w:headerReference" else "w:footerReference"
-            sect.kids().filter { it.tagName == refName && it.getAttribute("w:type") == "default" }.forEach { sect.removeChild(it) }
-            val ref = d.createElement(refName)
-            ref.setAttribute("w:type", "default"); ref.setAttribute("r:id", rid)
-            val before = sect.kids().firstOrNull { order.indexOf(it.tagName) > order.indexOf(refName) }
-            if (before == null) sect.appendChild(ref) else sect.insertBefore(ref, before)
+            for (sect in sects) {
+                sect.kids().filter { it.tagName == refName && it.getAttribute("w:type") == "default" }.forEach { sect.removeChild(it) }
+                val ref = d.createElement(refName)
+                ref.setAttribute("w:type", "default"); ref.setAttribute("r:id", rid)
+                val before = sect.kids().firstOrNull { sectOrder.indexOf(it.tagName) > sectOrder.indexOf(refName) }
+                if (before == null) sect.appendChild(ref) else sect.insertBefore(ref, before)
+            }
         }
-        if (pageNumbers) part("footer", """<w:ftr xmlns:w="$W_NS" xmlns:r="$R_NS"><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p></w:ftr>""")
-        if (!header.isNullOrBlank()) {
-            val esc = header.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        if (spec.numbers == true && sects.any { pageFooters(pkg, it).isEmpty() })
+            part("footer", """<w:ftr xmlns:w="$W_NS" xmlns:r="$R_NS"><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:ftr>""")
+        else if (spec.numbers == false) for (sect in sects) pageFooters(pkg, sect).forEach { sect.removeChild(it) }
+        if (!spec.header.isNullOrBlank()) {
+            val esc = spec.header.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             part("header", """<w:hdr xmlns:w="$W_NS" xmlns:r="$R_NS"><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t xml:space="preserve">$esc</w:t></w:r></w:p></w:hdr>""")
         }
         return pkg.bytes()
+    }
+
+    /** Excel: chop etish sozlamalari kitobning hamma varaqlariga yoziladi. */
+    private fun sheetSetup(bytes: ByteArray, spec: PageSpec): ByteArray {
+        val pkg = Pkg(readZip(bytes))
+        for (path in sheetParts(pkg)) {
+            val d = pkg.doc(path) ?: continue
+            val ws = d.documentElement
+            val pre = ws.tagName.substringBefore(':', "").let { if (it.isEmpty()) "" else "$it:" }
+            fun ensure(name: String): Element = ws.kids().firstOrNull { it.tagName == pre + name } ?: d.createElement(pre + name).also { e ->
+                val idx = sheetOrder.indexOf(name)
+                val before = ws.kids().firstOrNull { k -> sheetOrder.indexOf(k.tagName.substringAfter(':')).let { it > idx } }
+                if (before == null) ws.appendChild(e) else ws.insertBefore(e, before)
+            }
+            fun f(v: Double) = java.lang.String.format(java.util.Locale.US, "%.3f", v / 25.4)
+            val pr = ensure("sheetPr")
+            val up = pr.kids().firstOrNull { it.tagName == pre + "pageSetUpPr" } ?: d.createElement(pre + "pageSetUpPr").also { pr.appendChild(it) }
+            if (spec.fitWidth) up.setAttribute("fitToPage", "1") else up.removeAttribute("fitToPage")
+            val po = ensure("printOptions")
+            if (spec.gridlines) po.setAttribute("gridLines", "1") else po.removeAttribute("gridLines")
+            if (po.attributes.length == 0) ws.removeChild(po)
+            val m = ensure("pageMargins")
+            m.setAttribute("left", f(spec.margins.left)); m.setAttribute("right", f(spec.margins.right))
+            m.setAttribute("top", f(spec.margins.top)); m.setAttribute("bottom", f(spec.margins.bottom))
+            if (!m.hasAttribute("header")) m.setAttribute("header", "0.3")
+            if (!m.hasAttribute("footer")) m.setAttribute("footer", "0.3")
+            val ps = ensure("pageSetup")
+            spec.paper?.let { ps.setAttribute("paperSize", it.xl.toString()) }
+            ps.setAttribute("orientation", if (spec.landscape) "landscape" else "portrait")
+            // eski printer sozlamasi (devmode) yangi o'lchamni bekor qilmasin
+            ps.removeAttribute("r:id")
+            if (spec.fitWidth) { ps.removeAttribute("scale"); ps.setAttribute("fitToWidth", "1"); ps.setAttribute("fitToHeight", "0") }
+            else { ps.removeAttribute("fitToWidth"); ps.removeAttribute("fitToHeight") }
+            if (spec.numbers != null || !spec.header.isNullOrBlank()) {
+                val hf = ensure("headerFooter")
+                fun child(name: String): Element = hf.kids().firstOrNull { it.tagName == pre + name } ?: d.createElement(pre + name).also { e ->
+                    val order = listOf("oddHeader", "oddFooter", "evenHeader", "evenFooter", "firstHeader", "firstFooter")
+                    val before = hf.kids().firstOrNull { order.indexOf(it.tagName.substringAfter(':')) > order.indexOf(name) }
+                    if (before == null) hf.appendChild(e) else hf.insertBefore(e, before)
+                }
+                if (!spec.header.isNullOrBlank()) child("oddHeader").textContent = "&C" + spec.header.replace("&", "&&")
+                val ft = child("oddFooter")
+                if (spec.numbers == true) { if (!ft.textContent.contains("&P")) ft.textContent = "&C&P / &N" }
+                else if (spec.numbers == false && ft.textContent.contains("&P")) ft.textContent = ""
+                if (ft.textContent.isEmpty()) hf.removeChild(ft)
+                if (hf.kids().isEmpty()) ws.removeChild(hf)
+            }
+        }
+        return pkg.bytes()
+    }
+
+    /** PowerPoint: slayd o'lchami (EMU); usta va maketlardagi joylar mutanosib moslanadi. */
+    fun slideSize(bytes: ByteArray, cx: Long, cy: Long): ByteArray {
+        val files = readZip(bytes)
+        val pres = files["ppt/presentation.xml"]?.toString(Charsets.UTF_8) ?: return bytes
+        val m = Regex("<p:sldSz[^>]*/>").find(pres) ?: return bytes
+        val ow = Regex("cx=\"(\\d+)\"").find(m.value)!!.groupValues[1].toDouble()
+        val oh = Regex("cy=\"(\\d+)\"").find(m.value)!!.groupValues[1].toDouble()
+        val kx = cx / ow; val ky = cy / oh
+        files["ppt/presentation.xml"] = pres.replace(m.value, "<p:sldSz cx=\"$cx\" cy=\"$cy\"/>").toByteArray()
+        val re = Regex("<a:(off|chOff) x=\"(-?\\d+)\" y=\"(-?\\d+)\"|<a:(ext|chExt) cx=\"(\\d+)\" cy=\"(\\d+)\"")
+        for (k in files.keys.filter { it.matches(Regex("ppt/(slides|slideLayouts|slideMasters)/[^/]+\\.xml")) }) {
+            files[k] = re.replace(files.getValue(k).toString(Charsets.UTF_8)) { r ->
+                val g = r.groupValues
+                if (g[1].isNotEmpty()) "<a:${g[1]} x=\"${(g[2].toLong() * kx).roundToLong()}\" y=\"${(g[3].toLong() * ky).roundToLong()}\""
+                else "<a:${g[4]} cx=\"${(g[5].toLong() * kx).roundToLong()}\" cy=\"${(g[6].toLong() * ky).roundToLong()}\""
+            }.toByteArray()
+        }
+        return Pkg(files).bytes()
     }
 
     // ---------------------------------------------------------------- PPTX

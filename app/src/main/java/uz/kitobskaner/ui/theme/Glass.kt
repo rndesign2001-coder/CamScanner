@@ -43,9 +43,9 @@ fun GlassBackdrop(modifier: Modifier = Modifier) {
 
 /** iOS uslubidagi sirt: oq (tunda to'q) to'ldirish, ingichka chegara va juda yengil soya. */
 fun Modifier.glass(
-    shape: Shape = RoundedCornerShape(16.dp),
+    shape: Shape = RoundedCornerShape(12.dp),
     dark: Boolean,
-    elevation: Dp = 1.dp,
+    elevation: Dp = 0.dp,
     @Suppress("UNUSED_PARAMETER") tint: Color = Color.White,
 ): Modifier = this
     .shadow(elevation, shape, ambientColor = Color(0x14000000), spotColor = Color(0x14000000))
@@ -56,18 +56,15 @@ fun Modifier.glass(
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(16.dp),
+    shape: Shape = RoundedCornerShape(12.dp),
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val dark = LocalBrand.current.isDark
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
     Box(
         modifier
-            .scale(if (pressed) 0.985f else 1f)
             .glass(shape, dark)
-            .then(if (onClick != null) Modifier.clickable(source, null, onClick = onClick) else Modifier),
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
     ) {
         androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.material3.LocalContentColor provides androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
@@ -87,7 +84,7 @@ fun GlassButton(
     val brand = LocalBrand.current
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(10.dp)
     val primary = androidx.compose.material3.MaterialTheme.colorScheme.primary
     Box(
         modifier

@@ -352,7 +352,7 @@ fun QrScreen(onBack: () -> Unit, onDone: (File) -> Unit) {
                                 }, ContextCompat.getMainExecutor(ctx))
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(22.dp)),
+                        modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)),
                     )
                     Text(stringResource(R.string.qr_hint), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else GlassButton(onClick = { permission.launch(Manifest.permission.CAMERA) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.qr_camera)) }

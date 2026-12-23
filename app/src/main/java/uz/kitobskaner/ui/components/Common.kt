@@ -250,22 +250,22 @@ fun SourceSheet(source: PageSource, onDismiss: () -> Unit, onPdf: (() -> Unit)? 
 @Composable
 private fun SourceRow(icon: ImageVector, title: String, subtitle: String, brush: Brush, onClick: () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
     ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             val res = when (icon) {
-                Icons.Rounded.AutoStories -> R.drawable.ic3d_book
-                Icons.Rounded.DocumentScanner -> R.drawable.ic3d_scan
-                Icons.Rounded.PhotoLibrary -> R.drawable.ic3d_gallery
-                Icons.Rounded.CameraAlt -> R.drawable.ic3d_jpg
-                else -> R.drawable.ic3d_pdf
+                Icons.Rounded.AutoStories -> AppIcon.BOOK
+                Icons.Rounded.DocumentScanner -> AppIcon.SCAN
+                Icons.Rounded.PhotoLibrary -> AppIcon.GALLERY
+                Icons.Rounded.CameraAlt -> AppIcon.CAMERA
+                else -> AppIcon.PDF
             }
-            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(res), null, Modifier.size(50.dp))
+            AppIconView(res, 44.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
@@ -398,8 +398,3 @@ fun ConfirmDialog(title: String, text: String?, confirm: String, destructive: Bo
     )
 }
 
-/** 3D ikonka (Fluent Emoji 3D, MIT litsenziyasi). */
-@Composable
-fun Icon3D(res: Int, size: Dp = 48.dp, modifier: Modifier = Modifier) {
-    androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(res), null, modifier.size(size))
-}

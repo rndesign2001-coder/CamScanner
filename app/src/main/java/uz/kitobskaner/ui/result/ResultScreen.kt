@@ -204,14 +204,14 @@ fun ResultScreen(
                     Box(
                         Modifier
                             .size(180.dp)
-                            .clip(RoundedCornerShape(32.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                         contentAlignment = Alignment.Center
                     ) { FileTypeIcon(file, 96.dp) }
                 }
             }
             // fayl kartasi
-            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     FileTypeIcon(file, 44.dp)
                     Spacer(Modifier.width(12.dp))
@@ -288,7 +288,7 @@ private fun ShareTarget(icon: ImageVector, label: String, color: Color, onClick:
 
 @Composable
 private fun ActionRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+    Surface(onClick = onClick, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             GradientIcon(icon, brandGradient, 42.dp, 13.dp)
             Spacer(Modifier.width(12.dp))

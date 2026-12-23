@@ -242,7 +242,7 @@ fun ExportScreen(projectId: String, onBack: () -> Unit, onDone: (File) -> Unit) 
                 }
             }
             if (format.needsOcr && done < total) item {
-                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {
+                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {
                     Column(Modifier.padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.WarningAmber, null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
@@ -300,7 +300,7 @@ fun ExportScreen(projectId: String, onBack: () -> Unit, onDone: (File) -> Unit) 
 
             item { Label(stringResource(R.string.save_to)) }
             item {
-                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
                     Column(Modifier.padding(vertical = 6.dp)) {
                         DestRow(Icons.Rounded.Folder, stringResource(R.string.my_documents), dest == Dest.APP) { dest = Dest.APP }
                         DestRow(Icons.Rounded.Download, stringResource(R.string.downloads_folder), dest == Dest.DOWNLOADS) { dest = Dest.DOWNLOADS }
@@ -340,7 +340,7 @@ fun ExportScreen(projectId: String, onBack: () -> Unit, onDone: (File) -> Unit) 
 
             if (format == ExportFormat.BOOK_PDF) {
                 item {
-                    Surface(onClick = { showBook = !showBook }, shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+                    Surface(onClick = { showBook = !showBook }, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(stringResource(R.string.book_settings), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                             Icon(if (showBook) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
@@ -348,7 +348,7 @@ fun ExportScreen(projectId: String, onBack: () -> Unit, onDone: (File) -> Unit) 
                     }
                 }
                 if (showBook) item {
-                    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Label(stringResource(R.string.page_size))
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

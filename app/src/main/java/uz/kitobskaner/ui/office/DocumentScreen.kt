@@ -238,7 +238,14 @@ fun DocumentScreen(
     val kindStr = when (kind) { Fmt.DOCX -> "docx"; Fmt.XLSX -> "xlsx"; Fmt.PPTX -> "pptx"; else -> "" }
     val base = name.substringBeforeLast('.')
     val ext = name.substringAfterLast('.', "txt").lowercase()
-    var loading by remember { mutableStateOf(kind != Fmt.PDF) }
+    var loading by remember { mutableStateOf(true) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var errorDetail by remember { mutableStateOf("") }
+    // PDF amallari uchun manzil: odatda asl fayl; bulut yoki parolli faylda — ochilgan vaqtinchalik nusxa
+    var src by remember(uri) { mutableStateOf(uri) }
+    var pdfReady by remember(uri) { mutableStateOf(false) }
+    var pdfPass by remember(uri) { mutableStateOf<Boolean?>(null) } // null — so'ralmaydi, true — oldingi parol noto'g'ri
+    var pageSpec by remember { mutableStateOf<uz.kitobskaner.office.PageSpec?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var gone by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -333,32 +340,43 @@ fun DocumentScreen(
     suspend fun readOriginal(): ByteArray = withContext(Dispatchers.IO) {
         val size = uz.kitobskaner.pdf.PdfTools.size(context, uri)
         if (size > 300L * 1024 * 1024) throw TooLargeException()
-        context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalStateException("open")
+        uz.kitobskaner.data.DeviceFiles.open(context, uri)?.use { it.readBytes() } ?: throw IllegalStateException("open")
     }
 
-    LaunchedEffect(uri) {
-        fun useView() { if (viewMode.isEmpty()) viewMode = prefs.view(when (kind) { Fmt.XLSX, Fmt.XLS, Fmt.ODS, Fmt.CSV -> "xls"; Fmt.PPTX, Fmt.PPT, Fmt.ODP -> "ppt"; Fmt.PDF -> "pdf"; else -> "doc" }) }
-        if (kind == Fmt.PDF) {
-            useView()
-            withContext(Dispatchers.IO) { app.recents.opened(uri, name, uz.kitobskaner.pdf.PdfTools.size(context, uri), ext = "pdf") }
-            return@LaunchedEffect
+    fun useView() { if (viewMode.isEmpty()) viewMode = prefs.view(when (kind) { Fmt.XLSX, Fmt.XLS, Fmt.ODS, Fmt.CSV -> "xls"; Fmt.PPTX, Fmt.PPT, Fmt.ODP -> "ppt"; Fmt.PDF -> "pdf"; else -> "doc" }) }
+
+    suspend fun openPdf(password: String?) {
+        kind = Fmt.PDF
+        when (val r = uz.kitobskaner.pdf.PdfOpen.prepare(context, uri, name, password)) {
+            is uz.kitobskaner.pdf.PdfOpen.Ready -> {
+                src = r.uri; pdfPass = null; useView(); pdfReady = true
+                withContext(Dispatchers.IO) { app.recents.opened(uri, name, uz.kitobskaner.pdf.PdfTools.size(context, uri), ext = "pdf") }
+            }
+            is uz.kitobskaner.pdf.PdfOpen.Password -> pdfPass = r.wrong
+            is uz.kitobskaner.pdf.PdfOpen.Failed -> throw r.error
         }
+    }
+
+    LaunchedEffect(uri, attempt) {
+        loading = true; error = null
         try {
             // format fayl mazmunidan aniqlanadi (kengaytma noto'g'ri bo'lishi mumkin)
             val head = withContext(Dispatchers.IO) {
-                context.contentResolver.openInputStream(uri)?.use { s -> ByteArray(8192).let { b -> val n = s.read(b); if (n > 0) b.copyOf(n) else ByteArray(0) } }
+                uz.kitobskaner.data.DeviceFiles.open(context, uri)?.use { s ->
+                    val b = ByteArray(8192); var n = 0
+                    while (n < b.size) { val r = s.read(b, n, b.size - n); if (r <= 0) break; n += r }
+                    b.copyOf(n)
+                }
             } ?: throw IllegalStateException("open")
             if (FormatSniffer.detect(head, name, null) == Fmt.PDF) {
-                kind = Fmt.PDF; useView(); loading = false
-                withContext(Dispatchers.IO) { app.recents.opened(uri, name, uz.kitobskaner.pdf.PdfTools.size(context, uri), ext = "pdf") }
+                openPdf(null); loading = false
                 return@LaunchedEffect
             }
             val bytes = readOriginal()
             kind = withContext(Dispatchers.Default) { FormatSniffer.detect(bytes, name, context.contentResolver.getType(uri)) }
             useView()
             if (kind == Fmt.PDF) {
-                loading = false
-                withContext(Dispatchers.IO) { app.recents.opened(uri, name, bytes.size.toLong(), bytes, "pdf") }
+                openPdf(null); loading = false
                 return@LaunchedEffect
             }
             if (kind.editable) {
@@ -377,7 +395,10 @@ fun DocumentScreen(
             error = errEnc
         } catch (e: TooLargeException) {
             error = errLarge
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Throwable) {
+            errorDetail = (e.message ?: e.javaClass.simpleName).take(160)
             // fayl o'chirilgan yoki manba ilova bergan vaqtinchalik ruxsat tugagan
             gone = withContext(Dispatchers.IO) { !app.recents.readable(uri) }
             error = if (gone) errGone else errOpen
@@ -444,7 +465,7 @@ fun DocumentScreen(
         pdfFlow?.let { return it.chars > 9 }
         pdfProgress = 0f
         try {
-            val r = uz.kitobskaner.pdf.PdfEdit.reflow(context, uri, onProgress = { pdfProgress = it }) { b, png ->
+            val r = uz.kitobskaner.pdf.PdfEdit.reflow(context, src, onProgress = { pdfProgress = it }) { b, png ->
                 "data:image/${if (png) "png" else "jpeg"};base64," + android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP)
             }
             if (r.chars > 9) pdfHtml = withContext(Dispatchers.IO) {
@@ -481,7 +502,7 @@ fun DocumentScreen(
         }
     }
     // PDF saqlangan rejim bo'yicha mobil ochilishi kerak bo'lsa
-    LaunchedEffect(kind, viewMode) { if (kind == Fmt.PDF && viewMode == "mobile" && pdfHtml == null && !ensureFlow()) { viewMode = "desktop"; toast(context, noTextMsg) } }
+    LaunchedEffect(kind, viewMode, pdfReady) { if (kind == Fmt.PDF && pdfReady && viewMode == "mobile" && pdfHtml == null && !ensureFlow()) { viewMode = "desktop"; toast(context, noTextMsg) } }
 
     fun openContents() {
         scope.launch {
@@ -648,12 +669,12 @@ fun DocumentScreen(
         }
     }
 
-    fun pageSetup(landscape: Boolean, margin: Double, numbers: Boolean, header: String) {
+    fun pageSetup(spec: uz.kitobskaner.office.PageSpec) {
         scope.launch {
             busy = true
             try {
                 val b = pending() ?: return@launch
-                val nb = withContext(Dispatchers.Default) { OfficeEditor.pageSetup(b, landscape, margin, numbers, header) }
+                val nb = withContext(Dispatchers.Default) { OfficeEditor.pageSetup(b, kindStr, spec) }
                 setWork(nb, true)
                 render(nb)
             } catch (e: Throwable) {
@@ -897,7 +918,7 @@ fun DocumentScreen(
         "ppt" -> listOf("desktop" to slidesLabel, "mobile" to mobileLabel)
         else -> listOf("desktop" to a4Label, "mobile" to mobileLabel)
     }
-    val showBar = !editing && !textEdit && !loading && error == null && (kind == Fmt.PDF || paged && htmlFile != null)
+    val showBar = !editing && !textEdit && !loading && error == null && (kind == Fmt.PDF && pdfReady || paged && htmlFile != null)
     fun startEdit() {
         speech.stop()
         searching = false
@@ -920,7 +941,7 @@ fun DocumentScreen(
                     BarItem(Icons.AutoMirrored.Rounded.Toc, stringResource(R.string.contents)) { openContents() },
                     if (group != "xls") BarItem(Icons.AutoMirrored.Rounded.VolumeUp, stringResource(R.string.read_aloud)) { readAloud() } else null,
                     BarItem(Icons.Rounded.TextFormat, stringResource(R.string.display)) { sheet = "view" },
-                    if (kind == Fmt.PDF) BarItem(Icons.Rounded.Edit, stringResource(R.string.pdf_annotate_short)) { onPdfAnnotate(uri) }
+                    if (kind == Fmt.PDF) BarItem(Icons.Rounded.Edit, stringResource(R.string.pdf_annotate_short)) { onPdfAnnotate(src) }
                     else if (office || kind == Fmt.TXT || editTarget != null) BarItem(Icons.Rounded.Edit, stringResource(R.string.edit)) { startEdit() } else null,
                 ))
             }
@@ -943,22 +964,23 @@ fun DocumentScreen(
                 },
                 actions = {
                     when {
+                        kind == Fmt.PDF && !pdfReady -> {}
                         kind == Fmt.PDF -> {
                             IconButton(onClick = { searching = !searching; if (!searching) { pdfHits = emptyList(); query = ""; web.clearFind() } }) { Icon(Icons.Rounded.Search, null) }
-                            IconButton(onClick = { onSign(uri) }) { Icon(Icons.Rounded.Approval, stringResource(R.string.sign_title)) }
+                            IconButton(onClick = { onSign(src) }) { Icon(Icons.Rounded.Approval, stringResource(R.string.sign_title)) }
                             Box {
                                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more)) }
                                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                     DropdownMenuItem(text = { Text(stringResource(R.string.pdf_pages)) }, leadingIcon = { Icon(Icons.Rounded.Description, null) },
-                                        onClick = { menu = false; onPdfPages(uri) })
+                                        onClick = { menu = false; onPdfPages(src) })
                                     DropdownMenuItem(text = { Text(stringResource(R.string.pdf_annotate)) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) },
-                                        onClick = { menu = false; onPdfAnnotate(uri) })
+                                        onClick = { menu = false; onPdfAnnotate(src) })
                                     DropdownMenuItem(text = { Text(stringResource(R.string.copy_page_text)) }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
                                         onClick = {
                                             menu = false
                                             scope.launch {
                                                 busy = true
-                                                try { pdfTexts = pdfTexts ?: uz.kitobskaner.pdf.PdfEdit.pageTexts(context, uri) } catch (_: Throwable) { pdfTexts = emptyList() }
+                                                try { pdfTexts = pdfTexts ?: uz.kitobskaner.pdf.PdfEdit.pageTexts(context, src) } catch (_: Throwable) { pdfTexts = emptyList() }
                                                 busy = false
                                                 pageText = pdfTexts?.getOrNull(pdfPage)?.trim() ?: ""
                                             }
@@ -969,14 +991,14 @@ fun DocumentScreen(
                                             scope.launch {
                                                 val f = withContext(Dispatchers.IO) {
                                                     File(context.cacheDir, "open_$name").also { out ->
-                                                        context.contentResolver.openInputStream(uri)?.use { i -> out.outputStream().use { i.copyTo(it) } }
+                                                        context.contentResolver.openInputStream(src)?.use { i -> out.outputStream().use { i.copyTo(it) } }
                                                     }
                                                 }
                                                 onCompress(f.absolutePath)
                                             }
                                         })
                                     DropdownMenuItem(text = { Text(stringResource(R.string.print_pdf)) }, leadingIcon = { Icon(Icons.Rounded.Print, null) },
-                                        onClick = { menu = false; printPdf(context, uri, name) })
+                                        onClick = { menu = false; printPdf(context, src, name) })
                                     DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, leadingIcon = { Icon(Icons.Rounded.IosShare, null) },
                                         onClick = {
                                             menu = false
@@ -984,7 +1006,7 @@ fun DocumentScreen(
                                                 val f = withContext(Dispatchers.IO) {
                                                     File(context.cacheDir, "share/$name").also { out ->
                                                         out.parentFile?.mkdirs()
-                                                        context.contentResolver.openInputStream(uri)?.use { i -> out.outputStream().use { i.copyTo(it) } }
+                                                        uz.kitobskaner.data.DeviceFiles.open(context, uri)?.use { i -> out.outputStream().use { i.copyTo(it) } }
                                                     }
                                                 }
                                                 uz.kitobskaner.ui.components.shareFile(context, f, "application/pdf")
@@ -1025,6 +1047,11 @@ fun DocumentScreen(
                                 leadingIcon = { Icon(Icons.Rounded.TableChart, null) },
                                 onClick = { menu = false; convertTo("xlsx") },
                             )
+                            if (kind == Fmt.DOCX || kind == Fmt.XLSX) DropdownMenuItem(
+                                text = { Text(stringResource(R.string.page_setup)) },
+                                leadingIcon = { Icon(Icons.Rounded.Description, null) },
+                                onClick = { menu = false; startEdit(); dialog = "page" },
+                            )
                             if (htmlFile != null) DropdownMenuItem(
                                 text = { Text(stringResource(R.string.print_pdf)) },
                                 leadingIcon = { Icon(Icons.Rounded.Print, null) },
@@ -1063,12 +1090,25 @@ fun DocumentScreen(
             when {
                 error != null -> Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(error!!, textAlign = TextAlign.Center)
+                    if (errorDetail.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(errorDetail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    androidx.compose.material3.OutlinedButton(onClick = { gone = false; errorDetail = ""; attempt++ }) { Text(stringResource(R.string.retry)) }
                     if (gone) {
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(8.dp))
                         Button(onClick = { app.recents.remove(uri.toString()); onBack() }) { Text(stringResource(R.string.remove_from_list)) }
                     }
                 }
                 loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                kind == Fmt.PDF && !pdfReady -> PdfPasswordForm(pdfPass == true, Modifier.align(Alignment.Center)) { pw ->
+                    scope.launch {
+                        loading = true
+                        try { openPdf(pw) } catch (e: Exception) { errorDetail = e.message ?: ""; error = errOpen }
+                        loading = false
+                    }
+                }
                 kind == Fmt.PDF && viewMode == "mobile" -> Column(Modifier.fillMaxSize().imePadding()) {
                     if (searching) SearchBar(query, onQuery = { query = it; web.find(it) }, onPrev = { web.next(false) }, onNext = { web.next(true) })
                     pdfHtml?.let { OfficeWebView(it, web, Modifier.weight(1f).fillMaxWidth()) }
@@ -1079,7 +1119,7 @@ fun DocumentScreen(
                             query = q
                             scope.launch {
                                 if (q.length < 2) { pdfHits = emptyList(); return@launch }
-                                if (pdfTexts == null) pdfTexts = try { uz.kitobskaner.pdf.PdfEdit.pageTexts(context, uri) } catch (_: Throwable) { emptyList() }
+                                if (pdfTexts == null) pdfTexts = try { uz.kitobskaner.pdf.PdfEdit.pageTexts(context, src) } catch (_: Throwable) { emptyList() }
                                 if (query != q) return@launch
                                 pdfHits = pdfTexts!!.indices.filter { pdfTexts!![it].contains(q, ignoreCase = true) }
                                 hitIdx = 0
@@ -1096,7 +1136,7 @@ fun DocumentScreen(
                             modifier = Modifier.padding(horizontal = 18.dp),
                         )
                     }
-                    PdfViewer(uri, pdfList, readTheme) { pdfCount = it }
+                    PdfViewer(src, pdfList, readTheme) { pdfCount = it }
                 }
                 kind == Fmt.UNKNOWN -> LegacyNotice(name)
                 htmlFile != null && !(kind == Fmt.TXT && textEdit) -> Column(
@@ -1277,9 +1317,15 @@ fun DocumentScreen(
                 if (v.isNotEmpty()) toast(context, String.format(shownFmt, n))
             }
         }
-        "page" -> PageSetupDialog(onDismiss = { dialog = null }) { land, margin, nums, header ->
-            dialog = null
-            pageSetup(land, margin, nums, header)
+        "page" -> {
+            LaunchedEffect(Unit) {
+                pageSpec = null
+                val w = work
+                pageSpec = if (w == null) null else withContext(Dispatchers.Default) { try { OfficeEditor.readPage(w, kindStr) } catch (_: Throwable) { null } } ?: uz.kitobskaner.office.PageSpec()
+            }
+            pageSpec?.let { ps ->
+                PageSetupSheet(ps, kind == Fmt.XLSX, onDismiss = { dialog = null; pageSpec = null }) { sp -> dialog = null; pageSpec = null; pageSetup(sp) }
+            }
         }
     }
 
@@ -1692,39 +1738,6 @@ private fun StatsDialog(json: String?, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun PageSetupDialog(onDismiss: () -> Unit, onOk: (Boolean, Double, Boolean, String) -> Unit) {
-    var land by rememberSaveable { mutableStateOf(false) }
-    var margin by rememberSaveable { mutableIntStateOf(1) }
-    var nums by rememberSaveable { mutableStateOf(false) }
-    var header by rememberSaveable { mutableStateOf("") }
-    val margins = listOf(36.0 to R.string.margin_narrow, 54.0 to R.string.margin_normal, 72.0 to R.string.margin_wide)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.page_setup)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    androidx.compose.material3.FilterChip(!land, { land = false }, label = { Text(stringResource(R.string.portrait)) })
-                    androidx.compose.material3.FilterChip(land, { land = true }, label = { Text(stringResource(R.string.landscape)) })
-                }
-                Text(stringResource(R.string.margins), style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    margins.forEachIndexed { i, (_, l) -> androidx.compose.material3.FilterChip(margin == i, { margin = i }, label = { Text(stringResource(l)) }) }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { nums = !nums }) {
-                    androidx.compose.material3.Checkbox(nums, { nums = it })
-                    Text(stringResource(R.string.page_numbers))
-                }
-                OutlinedTextField(header, { header = it }, label = { Text(stringResource(R.string.header_text)) }, singleLine = true)
-                Text(stringResource(R.string.page_setup_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        confirmButton = { TextButton(onClick = { onOk(land, margins[margin].first, nums, header) }) { Text(stringResource(R.string.apply)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
-    )
-}
-
-@Composable
 private fun Tool(icon: ImageVector, enabled: Boolean = true, selected: Boolean = false, label: String? = null, onClick: () -> Unit) {
     IconButton(
         onClick = onClick,
@@ -1770,24 +1783,73 @@ private fun Swatch(c: String, onPick: (String) -> Unit) {
 
 // ---------------------------------------------------------------- PDF
 
+/** PdfRenderer bir vaqtda faqat bitta sahifani ochadi va yopilgach ishlatib bo'lmaydi — hammasi shu qulf ostida. */
+private class PdfHandle(private val fd: ParcelFileDescriptor, private val r: PdfRenderer) {
+    val count = r.pageCount
+    private var closed = false
+
+    fun render(i: Int): Pair<Bitmap, Float>? = synchronized(this) {
+        if (closed) return null
+        for (w in intArrayOf(1240, 720)) try {
+            return r.openPage(i).use { p ->
+                val aspect = p.width.toFloat() / p.height.coerceAtLeast(1)
+                val b = Bitmap.createBitmap(w, (w / aspect).toInt().coerceIn(1, w * 6), Bitmap.Config.ARGB_8888)
+                b.eraseColor(AColor.WHITE)
+                p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                b to aspect
+            }
+        } catch (_: Throwable) {
+            // xotira yetmasa — kichikroq o'lchamda qayta urinib ko'riladi
+        }
+        null
+    }
+
+    fun close() = synchronized(this) {
+        if (!closed) {
+            closed = true
+            try { r.close() } catch (_: Exception) {}
+            try { fd.close() } catch (_: Exception) {}
+        }
+    }
+
+    companion object {
+        fun open(c: android.content.Context, uri: Uri): PdfHandle? {
+            val fd = try { c.contentResolver.openFileDescriptor(uri, "r") } catch (_: Exception) { null } ?: return null
+            return try { PdfHandle(fd, PdfRenderer(fd)) } catch (_: Throwable) { try { fd.close() } catch (_: Exception) {}; null }
+        }
+    }
+}
+
+/** Parol bilan himoyalangan PDF uchun so'rov (parol hech qayerda saqlanmaydi). */
+@Composable
+private fun PdfPasswordForm(wrong: Boolean, modifier: Modifier, onOk: (String) -> Unit) {
+    var pw by remember { mutableStateOf("") }
+    Column(modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        uz.kitobskaner.ui.components.AppIconView(uz.kitobskaner.ui.components.AppIcon.LOCK, 56.dp)
+        Text(stringResource(R.string.pdf_locked), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        OutlinedTextField(
+            pw, { pw = it }, singleLine = true, isError = wrong, label = { Text(stringResource(R.string.password)) },
+            supportingText = { if (wrong) Text(stringResource(R.string.wrong_password)) },
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Button(onClick = { onOk(pw) }, enabled = pw.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.open)) }
+    }
+}
+
 @Composable
 private fun PdfViewer(uri: Uri, listState: androidx.compose.foundation.lazy.LazyListState, theme: String = "", onCount: (Int) -> Unit = {}) {
     val context = LocalContext.current
-    val renderer = remember(uri) {
-        try {
-            val fd: ParcelFileDescriptor? = context.contentResolver.openFileDescriptor(uri, "r")
-            fd?.let { it to PdfRenderer(it) }
-        } catch (e: Exception) {
-            null
-        }
-    }
-    DisposableEffect(renderer) { onDispose { renderer?.second?.close(); renderer?.first?.close() } }
-    if (renderer == null) {
+    val pdf = remember(uri) { PdfHandle.open(context, uri) }
+    // chizilayotgan sahifa tugashini kutib yopiladi (asosiy oqimni to'xtatmasdan)
+    DisposableEffect(pdf) { onDispose { pdf?.let { h -> Thread { h.close() }.start() } } }
+    if (pdf == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(stringResource(R.string.err_pdf)) }
         return
     }
-    val count = remember(renderer) { renderer.second.pageCount }
-    LaunchedEffect(count) { onCount(count) }
+    val count = pdf.count
+    LaunchedEffect(pdf) { onCount(count) }
     val filter = remember(theme) {
         when (theme) {
             "dark" -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(-.86f, 0f, 0f, 0f, 235f, 0f, -.86f, 0f, 0f, 235f, 0f, 0f, -.86f, 0f, 238f, 0f, 0f, 0f, 1f, 0f)))
@@ -1835,26 +1897,16 @@ private fun PdfViewer(uri: Uri, listState: androidx.compose.foundation.lazy.Lazy
             var bmp by remember { mutableStateOf<ImageBitmap?>(null) }
             var aspect by remember { mutableFloatStateOf(0.707f) }
             LaunchedEffect(i) {
-                bmp = withContext(Dispatchers.IO) {
-                    synchronized(renderer.second) {
-                        renderer.second.openPage(i).use { p ->
-                            aspect = p.width.toFloat() / p.height
-                            val w = 1240
-                            val b = Bitmap.createBitmap(w, (w / aspect).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-                            b.eraseColor(AColor.WHITE)
-                            p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            b.asImageBitmap()
-                        }
-                    }
-                }
+                val r = withContext(Dispatchers.IO) { pdf.render(i) } ?: return@LaunchedEffect
+                aspect = r.second
+                bmp = r.first.asImageBitmap()
             }
             Box(
                 Modifier
                     .fillMaxWidth()
                     .aspectRatio(aspect)
-                    .shadow(10.dp, RoundedCornerShape(6.dp))
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color.White),
+                    .background(Color.White)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 contentAlignment = Alignment.Center,
             ) {
                 val b = bmp
@@ -1877,7 +1929,7 @@ private fun SearchBar(query: String, onQuery: (String) -> Unit, onPrev: () -> Un
             value = query, onValueChange = onQuery, singleLine = true,
             placeholder = { Text(stringResource(R.string.search_in_doc)) },
             leadingIcon = { Icon(Icons.Rounded.Search, null) },
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(12.dp),
             modifier = Modifier.weight(1f),
         )
         IconButton(onClick = onPrev) { Icon(Icons.Rounded.KeyboardArrowUp, null) }
@@ -1894,7 +1946,7 @@ private fun LegacyNotice(name: String) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        uz.kitobskaner.ui.components.Icon3D(R.drawable.ic3d_warning, 88.dp)
+        uz.kitobskaner.ui.components.AppIconView(uz.kitobskaner.ui.components.AppIcon.WARNING, 88.dp)
         Spacer(Modifier.height(16.dp))
         Text(name, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
@@ -2013,6 +2065,7 @@ private fun XlsxToolbar(
                         LabeledTool(Icons.Rounded.ViewColumn, stringResource(R.string.col_wide)) { onOp("colWidth", "25") }
                     }
                     3 -> {
+                        LabeledTool(Icons.Rounded.Description, stringResource(R.string.page_setup)) { onDialog("page") }
                         LabeledTool(Icons.Rounded.Add, stringResource(R.string.add_sheet)) { onDialog("sheetAdd") }
                         LabeledTool(Icons.Rounded.Edit, stringResource(R.string.rename_sheet)) { onDialog("sheetRename") }
                         LabeledTool(Icons.Rounded.Delete, stringResource(R.string.del_sheet)) { onOp("delSheet", null) }

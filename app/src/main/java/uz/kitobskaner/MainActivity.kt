@@ -123,21 +123,7 @@ class MainActivity : ComponentActivity() {
                             onCompress = { nav.navigate(Routes.compress()) },
                             onConvert = { nav.navigate(Routes.convert(it)) },
                             onOpenDoc = { nav.navigate(Routes.doc(it)) },
-                            onNewDoc = { kind ->
-                                // bo'sh hujjat "Fayllar" bo'limida yaratiladi va tahrirlash rejimida ochiladi
-                                val ex = (application as App).exporter
-                                val f = ex.uniqueFile(ex.safeName(getString(R.string.new_doc_name)), kind)
-                                f.writeBytes(
-                                    when (kind) {
-                                        "xlsx" -> uz.kitobskaner.office.OfficeEditor.newXlsx()
-                                        // 16:9 shablon (python-pptx standart shabloni asosida, MIT)
-                                        "pptx" -> assets.open("templates/blank.pptx").use { it.readBytes() }
-                                        else -> uz.kitobskaner.office.OfficeEditor.newDocx()
-                                    }
-                                )
-                                ex.refreshFiles()
-                                nav.navigate(Routes.doc(Uri.fromFile(f), edit = true))
-                            },
+                            onNewDoc = { kind -> nav.navigate("newdoc/$kind") },
                             onSign = { nav.navigate("sign") },
                             onBookCam = { nav.navigate("bookcam") },
                             onPdfOp = { m ->
@@ -149,6 +135,13 @@ class MainActivity : ComponentActivity() {
                                     else -> nav.navigate("pdfops/$m")
                                 }
                             },
+                        )
+                    }
+                    composable("newdoc/{kind}") {
+                        uz.kitobskaner.ui.office.NewDocScreen(
+                            startKind = it.arguments?.getString("kind") ?: "docx",
+                            onBack = { nav.popBackStack() },
+                            onCreated = { u -> nav.navigate(Routes.doc(u, edit = true)) { popUpTo("main") } },
                         )
                     }
                     composable("project/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {

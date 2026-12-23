@@ -36,6 +36,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
@@ -79,7 +80,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,10 +91,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uz.kitobskaner.App
 import uz.kitobskaner.R
+import uz.kitobskaner.data.DeviceFiles
 import uz.kitobskaner.pdf.mimeOf
+import uz.kitobskaner.ui.components.AppIcon
+import uz.kitobskaner.ui.components.AppIconView
+import uz.kitobskaner.ui.components.findActivity
 import uz.kitobskaner.ui.components.ProgressDialog
 import uz.kitobskaner.ui.components.formatSize
 import uz.kitobskaner.ui.components.toast
+import uz.kitobskaner.ui.theme.GlassButton
 import uz.kitobskaner.ui.theme.GlassCard
 import java.io.File
 import java.text.SimpleDateFormat
@@ -103,57 +108,105 @@ import java.util.Locale
 
 // ---------------------------------------------------------------- fayl tizimi abstraksiyasi
 
-/** Fayl yoki papka: ilova xotirasida (File) yoki foydalanuvchi bergan papkada (SAF). */
-sealed class Node {
-    abstract val name: String
-    abstract val isDir: Boolean
-    abstract val size: Long
-    abstract val modified: Long
+/**
+ * Fayl yoki papka: xotirada (File), foydalanuvchi bergan papkada (SAF) yoki tur bo'yicha yig'ma ro'yxat.
+ * Nom, hajm va sana bir marta (fonda) o'qiladi — ro'yxatni saralash va chizish faylga qayta murojaat qilmaydi.
+ */
+sealed class Node(val name: String, val isDir: Boolean, val size: Long, val modified: Long) {
     abstract val uri: Uri
 
-    class Local(val file: File) : Node() {
-        override val name: String get() = file.name
-        override val isDir: Boolean get() = file.isDirectory
-        override val size: Long get() = if (file.isDirectory) file.walkTopDown().filter { it.isFile }.sumOf { it.length() } else file.length()
-        override val modified: Long get() = file.lastModified()
-        override val uri: Uri get() = Uri.fromFile(file)
+    class Local(val file: File, title: String? = null) : Node(title ?: file.name, file.isDirectory, if (file.isDirectory) -1 else file.length(), file.lastModified()) {
+        override val uri: Uri = Uri.fromFile(file)
     }
 
-    class Saf(val doc: DocumentFile) : Node() {
-        override val name: String get() = doc.name ?: "?"
-        override val isDir: Boolean get() = doc.isDirectory
-        override val size: Long get() = if (doc.isDirectory) -1 else doc.length()
-        override val modified: Long get() = doc.lastModified()
-        override val uri: Uri get() = doc.uri
+    class Saf(override val uri: Uri, name: String, isDir: Boolean, size: Long, modified: Long) : Node(name, isDir, size, modified)
+
+    class Docs(val kind: DeviceFiles.Kind, title: String) : Node(title, true, -1, 0) {
+        override val uri: Uri = Uri.parse("qo:docs/${kind.name}")
     }
 }
 
-private fun list(dir: Node): List<Node> = when (dir) {
-    is Node.Local -> dir.file.listFiles()?.filter { !it.name.endsWith(".tmp") && !it.name.startsWith(".") }?.map { Node.Local(it) } ?: emptyList()
-    is Node.Saf -> dir.doc.listFiles().filter { (it.name ?: "").isNotEmpty() && !(it.name ?: "").startsWith(".") }.map { Node.Saf(it) }
+private fun safRoot(tree: Uri, name: String) = Node.Saf(DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)), name, true, -1, 0)
+
+private fun list(context: Context, dir: Node): List<Node> = when (dir) {
+    is Node.Local -> (dir.file.listFiles() ?: throw java.io.IOException("list")).filter { !it.name.endsWith(".tmp") && !it.name.startsWith(".") }.map { Node.Local(it) }
+    is Node.Docs -> FilesState.docs.filter { it.extension.lowercase() in dir.kind.ext }.map { Node.Local(it) }
+    is Node.Saf -> {
+        // papkadagi hamma fayl bitta so'rov bilan olinadi
+        val kids = DocumentsContract.buildChildDocumentsUriUsingTree(dir.uri, DocumentsContract.getDocumentId(dir.uri))
+        val out = ArrayList<Node>()
+        val c = context.contentResolver.query(kids, arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+        ), null, null, null) ?: throw java.io.IOException("query")
+        c.use {
+            while (it.moveToNext()) {
+                val n = it.getString(1) ?: continue
+                if (n.isEmpty() || n.startsWith(".")) continue
+                val d = it.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR
+                out += Node.Saf(DocumentsContract.buildDocumentUriUsingTree(dir.uri, it.getString(0)), n, d, if (d || it.isNull(3)) -1 else it.getLong(3), if (it.isNull(4)) 0 else it.getLong(4))
+            }
+        }
+        out
+    }
+}
+
+/** Ekrandan chiqib qaytilganda (hujjat ochib-yopilganda) turgan papka va ro'yxat saqlanib qoladi. */
+private object FilesState {
+    val stack = mutableStateListOf<Node>()
+    val items = mutableStateListOf<Node>()
+    var docs: List<File> = emptyList()
+    var counts by mutableStateOf<Map<DeviceFiles.Kind, Int>>(emptyMap())
+    var scanning by mutableStateOf(false)
+    var sort by mutableStateOf(Sort.DATE)
+    var grid by mutableStateOf(false)
 }
 
 private fun mimeFor(name: String): String = mimeOf(File(name))
 
+private fun createSaf(context: Context, dir: Node.Saf, mime: String, name: String): Uri? =
+    DocumentsContract.createDocument(context.contentResolver, dir.uri, mime, name)
+
 private fun copyInto(context: Context, src: Node, dstDir: Node): Boolean {
+    if (dstDir is Node.Docs) return false
     if (src.isDir) {
+        // papkani o'zining ichiga nusxalash cheksiz takrorlanardi
+        if (src is Node.Local && dstDir is Node.Local && (dstDir.file.canonicalPath + "/").startsWith(src.file.canonicalPath + "/")) return false
+        if (src is Node.Saf && dstDir is Node.Saf && (dstDir.uri == src.uri || dstDir.uri.toString().startsWith(src.uri.toString() + "%2F"))) return false
+        val children = list(context, src)
         val target: Node = when (dstDir) {
             is Node.Local -> Node.Local(uniqueLocal(dstDir.file, src.name).also { it.mkdirs() })
-            is Node.Saf -> Node.Saf(dstDir.doc.createDirectory(src.name) ?: return false)
+            is Node.Saf -> Node.Saf(createSaf(context, dstDir, DocumentsContract.Document.MIME_TYPE_DIR, src.name) ?: return false, src.name, true, -1, 0)
+            is Node.Docs -> return false
         }
-        return list(src).all { copyInto(context, it, target) }
+        return children.all { copyInto(context, it, target) }
     }
     val input = context.contentResolver.openInputStream(src.uri) ?: return false
     input.use { i ->
         when (dstDir) {
-            is Node.Local -> uniqueLocal(dstDir.file, src.name).outputStream().use { i.copyTo(it) }
-            is Node.Saf -> {
-                val f = dstDir.doc.createFile(mimeFor(src.name), src.name) ?: return false
-                context.contentResolver.openOutputStream(f.uri)?.use { i.copyTo(it) } ?: return false
+            is Node.Local -> {
+                val f = uniqueLocal(dstDir.file, src.name)
+                try { f.outputStream().use { i.copyTo(it) } } catch (e: Exception) { f.delete(); throw e }
+                android.media.MediaScannerConnection.scanFile(context, arrayOf(f.path), null, null)
             }
+            is Node.Saf -> {
+                val u = createSaf(context, dstDir, mimeFor(src.name), src.name) ?: return false
+                context.contentResolver.openOutputStream(u)?.use { i.copyTo(it) } ?: return false
+            }
+            is Node.Docs -> return false
         }
     }
     return true
+}
+
+private fun move(context: Context, src: Node, dstDir: Node): Boolean {
+    if (src is Node.Local && dstDir is Node.Local) {
+        if (src.file.parentFile?.canonicalPath == dstDir.file.canonicalPath) return true // shu papkaning o'zi
+        if (src.isDir && (dstDir.file.canonicalPath + "/").startsWith(src.file.canonicalPath + "/")) return false
+        val t = uniqueLocal(dstDir.file, src.name)
+        if (src.file.renameTo(t)) { android.media.MediaScannerConnection.scanFile(context, arrayOf(src.file.path, t.path), null, null); return true }
+    }
+    return copyInto(context, src, dstDir) && delete(context, src)
 }
 
 private fun uniqueLocal(dir: File, name: String): File {
@@ -165,47 +218,47 @@ private fun uniqueLocal(dir: File, name: String): File {
     return f
 }
 
-private fun delete(n: Node): Boolean = when (n) {
-    is Node.Local -> n.file.deleteRecursively()
-    is Node.Saf -> n.doc.delete()
+private fun delete(context: Context, n: Node): Boolean = when (n) {
+    is Node.Local -> n.file.deleteRecursively().also { android.media.MediaScannerConnection.scanFile(context, arrayOf(n.file.path), null, null) }
+    is Node.Saf -> DocumentsContract.deleteDocument(context.contentResolver, n.uri)
+    is Node.Docs -> false
 }
 
-private fun rename(n: Node, newName: String): Node? = when (n) {
+/** Qaytaradi: yangi manzil yoki null. */
+private fun rename(context: Context, n: Node, newName: String): Uri? = when (n) {
     is Node.Local -> {
         val t = File(n.file.parentFile, newName)
-        if (!t.exists() && n.file.renameTo(t)) Node.Local(t) else null
+        if (!t.exists() && n.file.renameTo(t)) { android.media.MediaScannerConnection.scanFile(context, arrayOf(n.file.path, t.path), null, null); Uri.fromFile(t) } else null
     }
-    is Node.Saf -> if (n.doc.renameTo(newName)) Node.Saf(n.doc) else null
+    is Node.Saf -> DocumentsContract.renameDocument(context.contentResolver, n.uri, newName) ?: n.uri
+    is Node.Docs -> null
 }
 
 private fun shareNode(context: Context, n: Node) {
     val uri = when (n) {
         is Node.Local -> androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", n.file)
-        is Node.Saf -> n.uri
+        else -> n.uri
     }
     val i = Intent(Intent.ACTION_SEND).setType(mimeFor(n.name)).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     context.startActivity(Intent.createChooser(i, n.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 /** Fayl kengaytmasi bo'yicha tur belgisi. */
-fun typeIcon(name: String, dir: Boolean = false): Int {
-    if (dir) return R.drawable.ic3d_folder
+fun typeIcon(name: String, dir: Boolean = false): AppIcon {
+    if (dir) return AppIcon.FOLDER
     return when (name.substringAfterLast('.', "").lowercase()) {
-        "doc", "docx", "docm", "dotx", "rtf", "odt" -> R.drawable.ic3d_word
-        "xls", "xlsx", "xlsm", "csv", "ods" -> R.drawable.ic3d_excel
-        "ppt", "pptx", "ppsx", "pps", "odp" -> R.drawable.ic3d_ppt
-        "pdf" -> R.drawable.ic3d_pdf
-        "jpg", "jpeg", "png", "webp", "bmp", "gif", "heic" -> R.drawable.ic3d_images
-        "txt", "md", "log", "json", "xml", "html", "htm", "epub" -> R.drawable.ic3d_txt
-        "zip" -> R.drawable.ic3d_files
-        else -> R.drawable.ic3d_files
+        "doc", "docx", "docm", "dotx", "rtf", "odt" -> AppIcon.WORD
+        "xls", "xlsx", "xlsm", "xltx", "csv", "ods" -> AppIcon.EXCEL
+        "ppt", "pptx", "pptm", "ppsx", "pps", "odp" -> AppIcon.PPT
+        "pdf" -> AppIcon.PDF
+        "jpg", "jpeg", "png", "webp", "bmp", "gif", "heic" -> AppIcon.IMAGES
+        "txt", "md", "log", "json", "xml", "html", "htm", "epub" -> AppIcon.TXT
+        else -> AppIcon.FILE
     }
 }
 
 @Composable
-fun TypeIcon(name: String, size: Dp, dir: Boolean = false) {
-    Image(painterResource(typeIcon(name, dir)), null, Modifier.size(size))
-}
+fun TypeIcon(name: String, size: Dp, dir: Boolean = false) = AppIconView(typeIcon(name, dir), size)
 
 private fun date(t: Long) = if (t <= 0) "" else SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(t))
 
@@ -214,8 +267,8 @@ private fun date(t: Long) = if (t <= 0) "" else SimpleDateFormat("dd.MM.yyyy HH:
 private enum class Sort { NAME, DATE, SIZE }
 
 /**
- * Fayl menejeri: ilova hujjatlari va foydalanuvchi qo'shgan papkalar (Yuklamalar, Hujjatlar...),
- * sevimlilar, saralash, to'r/ro'yxat, qidirish, nusxalash/ko'chirish, nomlash, o'chirish, ulashish.
+ * Fayl menejeri: telefon xotirasi (Yuklamalar, Hujjatlar, Telegram, SD karta), turlar bo'yicha hujjatlar, ilova hujjatlari
+ * va qo'shilgan papkalar; saralash, to'r/ro'yxat, qidirish, nusxalash/ko'chirish, nomlash, o'chirish, ulashish.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -225,31 +278,62 @@ fun FilesScreen(onOpen: (Uri) -> Unit, bottomPadding: Dp = 110.dp) {
     val scope = rememberCoroutineScope()
     val folders by app.recents.folders.collectAsState()
     val recent by app.recents.recent.collectAsState()
-    val stack = remember { mutableStateListOf<Node>() }
-    val items = remember { mutableStateListOf<Node>() }
+    val stack = FilesState.stack
+    val items = FilesState.items
     var reload by remember { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
-    var searching by remember { mutableStateOf(false) }
-    var sort by rememberSaveable { mutableStateOf(Sort.DATE) }
-    var grid by rememberSaveable { mutableStateOf(false) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    val sort = FilesState.sort
+    val grid = FilesState.grid
     var clip by remember { mutableStateOf<Pair<Node, Boolean>?>(null) } // (manba, ko'chirishmi)
     var dialog by remember { mutableStateOf<Pair<String, Node?>?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var listError by remember { mutableStateOf(false) }
+    var found by remember { mutableStateOf<List<Node>?>(null) }
     val done = stringResource(R.string.done)
     val fail = stringResource(R.string.op_failed)
+    val folderFail = stringResource(R.string.folder_no_access)
+    val (access, askAccess) = rememberFileAccess()
     val treePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { u ->
         if (u != null) {
             val d = DocumentFile.fromTreeUri(context, u)
-            app.recents.addFolder(u, d?.name ?: u.lastPathSegment ?: "Papka")
+            app.recents.addFolder(u, d?.name ?: u.lastPathSegment ?: context.getString(R.string.folder))
         }
     }
     val cur = stack.lastOrNull()
-    BackHandler(enabled = stack.isNotEmpty()) { stack.removeAt(stack.size - 1) }
+    fun up() { query = ""; searching = false; stack.removeAt(stack.size - 1) }
+    fun enter(n: Node) { query = ""; searching = false; items.clear(); stack.add(n) }
+    BackHandler(enabled = stack.isNotEmpty() || searching) { if (searching) { searching = false; query = "" } else up() }
 
-    LaunchedEffect(cur, reload) {
+    // telefondagi hujjatlar ro'yxati (fonda)
+    LaunchedEffect(access, reload) {
+        if (access) {
+            FilesState.scanning = true
+            val l = withContext(Dispatchers.IO) { DeviceFiles.documents(context) }
+            FilesState.docs = l
+            FilesState.counts = DeviceFiles.Kind.entries.associateWith { k -> l.count { it.extension.lowercase() in k.ext } }
+            FilesState.scanning = false
+        }
+    }
+    LaunchedEffect(cur, reload, if (cur is Node.Docs) FilesState.counts else null) {
         val c = cur ?: run { items.clear(); return@LaunchedEffect }
-        val l = withContext(Dispatchers.IO) { try { list(c) } catch (_: Exception) { emptyList() } }
-        items.clear(); items.addAll(l)
+        loading = items.isEmpty()
+        val l = withContext(Dispatchers.IO) { try { list(context, c) } catch (_: Exception) { null } }
+        listError = l == null
+        items.clear(); items.addAll(l ?: emptyList())
+        loading = false
+    }
+    // qidirish: ildizda — telefondagi hamma hujjat, xotira papkasida — ichma-ich
+    LaunchedEffect(query, cur) {
+        val q = query.trim()
+        if (q.length < 2) { found = null; return@LaunchedEffect }
+        kotlinx.coroutines.delay(250)
+        found = when (cur) {
+            null -> FilesState.docs.filter { it.name.contains(q, true) }.take(300).map { Node.Local(it) }
+            is Node.Local -> withContext(Dispatchers.IO) { DeviceFiles.search(cur.file, q).map { Node.Local(it) } }
+            else -> null
+        }
     }
 
     fun op(block: suspend () -> Boolean) {
@@ -263,41 +347,43 @@ fun FilesScreen(onOpen: (Uri) -> Unit, bottomPadding: Dp = 110.dp) {
         }
     }
 
-    val shown = items
-        .filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
-        .sortedWith(compareByDescending<Node> { it.isDir }.then(
-            when (sort) {
-                Sort.NAME -> compareBy { it.name.lowercase() }
-                Sort.DATE -> compareByDescending { it.modified }
-                Sort.SIZE -> compareByDescending { if (it is Node.Local && it.isDir) 0L else it.size }
-            }
-        ))
+    val shown = remember(items.toList(), found, query, sort) {
+        (found ?: items.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) })
+            .sortedWith(compareByDescending<Node> { it.isDir }.then(
+                when (sort) {
+                    Sort.NAME -> compareBy { it.name.lowercase() }
+                    Sort.DATE -> compareByDescending { it.modified }
+                    Sort.SIZE -> compareByDescending { it.size }
+                }
+            ))
+    }
 
     Column(Modifier.fillMaxSize()) {
         // sarlavha
         Row(Modifier.statusBarsPadding().padding(start = 8.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (cur != null) IconButton(onClick = { stack.removeAt(stack.size - 1) }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null) }
+            if (cur != null) IconButton(onClick = { up() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null) }
             Column(Modifier.weight(1f).padding(start = if (cur == null) 12.dp else 0.dp)) {
-                Text(cur?.name ?: stringResource(R.string.tab_files), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(cur?.name ?: stringResource(R.string.tab_files), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (stack.size > 1) Text(stack.joinToString(" › ") { it.name }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            if (cur != null || access) IconButton(onClick = { searching = !searching; if (!searching) query = "" }) { Icon(Icons.Rounded.Search, stringResource(R.string.search_files)) }
             if (cur != null) {
-                IconButton(onClick = { searching = !searching; if (!searching) query = "" }) { Icon(Icons.Rounded.Search, null) }
                 Box {
                     var m by remember { mutableStateOf(false) }
                     IconButton(onClick = { m = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, stringResource(R.string.sort)) }
                     DropdownMenu(expanded = m, onDismissRequest = { m = false }) {
                         listOf(Sort.NAME to R.string.sort_name, Sort.DATE to R.string.sort_date, Sort.SIZE to R.string.sort_size).forEach { (s, l) ->
-                            DropdownMenuItem(text = { Text(stringResource(l) + if (sort == s) "  ✓" else "") }, onClick = { sort = s; m = false })
+                            DropdownMenuItem(text = { Text(stringResource(l) + if (sort == s) "  ✓" else "") }, onClick = { FilesState.sort = s; m = false })
                         }
+                        DropdownMenuItem(text = { Text(stringResource(if (grid) R.string.view_list else R.string.view_grid)) },
+                            leadingIcon = { Icon(if (grid) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView, null) }, onClick = { FilesState.grid = !grid; m = false })
                     }
                 }
-                IconButton(onClick = { grid = !grid }) { Icon(if (grid) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView, null) }
-                IconButton(onClick = { dialog = "mkdir" to null }) { Icon(Icons.Rounded.CreateNewFolder, stringResource(R.string.new_folder)) }
+                if (cur !is Node.Docs) IconButton(onClick = { dialog = "mkdir" to null }) { Icon(Icons.Rounded.CreateNewFolder, stringResource(R.string.new_folder)) }
             }
         }
-        if (searching && cur != null) OutlinedTextField(
-            query, { query = it }, singleLine = true, placeholder = { Text(stringResource(R.string.search_files)) },
+        if (searching) OutlinedTextField(
+            query, { query = it }, singleLine = true, placeholder = { Text(stringResource(if (cur == null) R.string.search_device else R.string.search_files)) },
             leadingIcon = { Icon(Icons.Rounded.Search, null) }, shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         )
@@ -305,46 +391,75 @@ fun FilesScreen(onOpen: (Uri) -> Unit, bottomPadding: Dp = 110.dp) {
             Surface(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(if (move) R.string.moving_x else R.string.copying_x, src.name), style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    TextButton(enabled = cur != null, onClick = {
+                    TextButton(enabled = cur != null && cur !is Node.Docs, onClick = {
                         val dst = cur ?: return@TextButton
                         clip = null
-                        op { val ok = copyInto(context, src, dst); if (ok && move) delete(src); ok }
+                        op { if (move) move(context, src, dst) else copyInto(context, src, dst) }
                     }) { Icon(Icons.Rounded.ContentPaste, null); Text(" " + stringResource(R.string.paste_here)) }
                     IconButton(onClick = { clip = null }) { Icon(Icons.Rounded.Close, null) }
                 }
             }
         }
 
-        if (cur == null) {
-            // ildiz: joylar, sevimlilar
+        if (cur == null && found == null) {
+            // ildiz: turlar, joylar, sevimlilar
             val favs = recent.filter { it.fav }
-            LazyVerticalGrid(GridCells.Fixed(1), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val places = remember(access) { if (access) DeviceFiles.places(context) else emptyList() }
+            LazyVerticalGrid(GridCells.Fixed(1), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!access) item {
+                    GlassCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(stringResource(R.string.access_title), style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.access_text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            GlassButton(onClick = askAccess, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.access_grant), fontWeight = FontWeight.SemiBold) }
+                        }
+                    }
+                }
+                if (access) {
+                    item { Section(stringResource(R.string.device_documents)) }
+                    item {
+                        ListCard {
+                            DeviceFiles.Kind.entries.forEachIndexed { i, k ->
+                                if (i > 0) RowLine()
+                                val title = stringResource(k.title)
+                                PlaceRow(typeIcon("a." + k.ext.first()), title, null, trailing = FilesState.counts[k]?.toString() ?: "…") { enter(Node.Docs(k, title)) }
+                            }
+                        }
+                    }
+                }
                 item { Section(stringResource(R.string.locations)) }
                 item {
-                    PlaceRow(R.drawable.ic3d_folder, stringResource(R.string.app_documents), stringResource(R.string.app_documents_sub)) { stack.add(Node.Local(app.exporter.exportsDir)) }
-                }
-                items(folders, key = { it.uri }) { f ->
-                    var m by remember { mutableStateOf(false) }
-                    Box {
-                        PlaceRow(R.drawable.ic3d_folder, f.name, stringResource(R.string.device_folder), onLong = { m = true }) {
-                            val d = DocumentFile.fromTreeUri(context, Uri.parse(f.uri))
-                            if (d != null && d.canRead()) stack.add(Node.Saf(d)) else toast(context, fail)
+                    ListCard {
+                        val appDocs = stringResource(R.string.app_documents)
+                        PlaceRow(AppIcon.FOLDER, appDocs, stringResource(R.string.app_documents_sub)) { enter(Node.Local(app.exporter.exportsDir, appDocs)) }
+                        places.forEach { p ->
+                            RowLine()
+                            val title = stringResource(p.title) + if (p.title == R.string.place_sd) " (${p.dir.name})" else ""
+                            PlaceRow(when (p.title) { R.string.place_downloads -> AppIcon.DOWNLOADS; R.string.place_internal -> AppIcon.PHONE; R.string.place_sd -> AppIcon.SD; else -> AppIcon.FOLDER }, title, null) { enter(Node.Local(p.dir, title)) }
                         }
-                        DropdownMenu(expanded = m, onDismissRequest = { m = false }) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.remove_from_list)) }, leadingIcon = { Icon(Icons.Rounded.Close, null) },
-                                onClick = { m = false; app.recents.removeFolder(f.uri) })
+                        folders.forEach { f ->
+                            RowLine()
+                            var m by remember { mutableStateOf(false) }
+                            Box {
+                                PlaceRow(AppIcon.FOLDER, f.name, stringResource(R.string.device_folder), onLong = { m = true }) {
+                                    val tree = Uri.parse(f.uri)
+                                    if (context.contentResolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission }) enter(safRoot(tree, f.name)) else toast(context, folderFail)
+                                }
+                                DropdownMenu(expanded = m, onDismissRequest = { m = false }) {
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.remove_from_list)) }, leadingIcon = { Icon(Icons.Rounded.Close, null) },
+                                        onClick = { m = false; app.recents.removeFolder(f.uri) })
+                                }
+                            }
+                        }
+                        RowLine()
+                        PlaceRow(AppIcon.ADD_FOLDER, stringResource(R.string.add_device_folder), stringResource(R.string.add_device_folder_sub)) {
+                            // Android 11+ "Yuklamalar" ildizini tanlashga ruxsat bermaydi — Hujjatlardan boshlanadi
+                            val start = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents")
+                            try { treePicker.launch(start) } catch (_: Exception) { toast(context, fail) }
                         }
                     }
                 }
-                item {
-                    PlaceRow(R.drawable.ic3d_files, stringResource(R.string.add_device_folder), stringResource(R.string.add_device_folder_sub)) {
-                        // Yuklamalar papkasidan boshlab taklif qilamiz
-                        val start = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download")
-                        treePicker.launch(start)
-                    }
-                }
-                item { Section(stringResource(R.string.favorites)) }
-                if (favs.isEmpty()) item { Text(stringResource(R.string.no_favorites), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(4.dp)) }
+                if (favs.isNotEmpty()) item { Section(stringResource(R.string.favorites)) }
                 items(favs, key = { "fav" + it.uri }) { r ->
                     GlassCard(Modifier.fillMaxWidth(), onClick = { onOpen(Uri.parse(r.uri)) }) {
                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -355,10 +470,13 @@ fun FilesScreen(onOpen: (Uri) -> Unit, bottomPadding: Dp = 110.dp) {
                         }
                     }
                 }
+                item { Spacer(Modifier.height(4.dp)); uz.kitobskaner.ui.main.StorageCard() }
             }
         } else {
-            if (shown.isEmpty()) Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.empty_folder), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (loading || cur is Node.Docs && FilesState.scanning && shown.isEmpty()) Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator() }
+            else if (shown.isEmpty()) Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(if (listError) R.string.folder_no_access else if (query.isNotBlank()) R.string.search_empty else R.string.empty_folder), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                if (listError && !access) androidx.compose.material3.TextButton(onClick = askAccess) { Text(stringResource(R.string.access_grant)) }
             }
             LazyVerticalGrid(
                 if (grid) GridCells.Adaptive(108.dp) else GridCells.Fixed(1),
@@ -370,12 +488,12 @@ fun FilesScreen(onOpen: (Uri) -> Unit, bottomPadding: Dp = 110.dp) {
                     var m by remember { mutableStateOf(false) }
                     val fav = recent.any { it.uri == n.uri.toString() && it.fav }
                     Box {
-                        val open: () -> Unit = { if (n.isDir) { stack.add(n); Unit } else onOpen(n.uri) }
+                        val open: () -> Unit = { if (n.isDir) enter(n) else onOpen(n.uri) }
                         if (grid) Column(
                             Modifier
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(MaterialTheme.colorScheme.surface)
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
                                 .combinedClickable(onClick = open, onLongClick = { m = true })
                                 .padding(10.dp)
                                 .fillMaxWidth(),
@@ -387,9 +505,9 @@ fun FilesScreen(onOpen: (Uri) -> Unit, bottomPadding: Dp = 110.dp) {
                         } else Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(MaterialTheme.colorScheme.surface)
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
                                 .combinedClickable(onClick = open, onLongClick = { m = true })
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -399,7 +517,7 @@ fun FilesScreen(onOpen: (Uri) -> Unit, bottomPadding: Dp = 110.dp) {
                             Column(Modifier.weight(1f)) {
                                 Text(n.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
-                                    listOfNotNull(date(n.modified).ifEmpty { null }, if (n.isDir) null else formatSize(n.size)).joinToString(" · "),
+                                    listOfNotNull(date(n.modified).ifEmpty { null }, if (n.isDir || n.size < 0) null else formatSize(n.size), if (n is Node.Local && (found != null || cur is Node.Docs)) n.file.parentFile?.name else null).joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -432,7 +550,8 @@ fun FilesScreen(onOpen: (Uri) -> Unit, bottomPadding: Dp = 110.dp) {
             op {
                 when (c) {
                     is Node.Local -> File(c.file, name).let { !it.exists() && it.mkdirs() }
-                    is Node.Saf -> c.doc.createDirectory(name) != null
+                    is Node.Saf -> createSaf(context, c, DocumentsContract.Document.MIME_TYPE_DIR, name) != null
+                    is Node.Docs -> false
                 }
             }
         }
@@ -442,7 +561,7 @@ fun FilesScreen(onOpen: (Uri) -> Unit, bottomPadding: Dp = 110.dp) {
                 // kengaytma yozilmagan bo'lsa, eskisini saqlaymiz
                 val ext = n.name.substringAfterLast('.', "")
                 val finalName = if (!n.isDir && ext.isNotEmpty() && !name.contains('.')) "$name.$ext" else name
-                op { rename(n, finalName)?.also { app.recents.renamed(n.uri.toString(), it.uri.toString(), finalName) } != null }
+                op { rename(context, n, finalName)?.also { app.recents.renamed(n.uri.toString(), it.toString(), finalName) } != null }
             }
         }
         "delete" -> dialog?.second?.let { n ->
@@ -450,13 +569,13 @@ fun FilesScreen(onOpen: (Uri) -> Unit, bottomPadding: Dp = 110.dp) {
                 onDismissRequest = { dialog = null },
                 title = { Text(stringResource(R.string.delete_q)) },
                 text = { Text(n.name) },
-                confirmButton = { TextButton(onClick = { dialog = null; op { delete(n).also { app.recents.remove(n.uri.toString()) } } }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) } },
+                confirmButton = { TextButton(onClick = { dialog = null; op { delete(context, n).also { if (it) app.recents.remove(n.uri.toString()) } } }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) } },
                 dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.cancel)) } },
             )
         }
         "info" -> dialog?.second?.let { n ->
             var size by remember(n) { mutableStateOf<Long?>(null) }
-            LaunchedEffect(n) { size = withContext(Dispatchers.IO) { n.size } }
+            LaunchedEffect(n) { size = withContext(Dispatchers.IO) { if (n is Node.Local && n.isDir) n.file.walkTopDown().filter { it.isFile }.sumOf { it.length() } else n.size } }
             AlertDialog(
                 onDismissRequest = { dialog = null },
                 title = { Text(stringResource(R.string.file_info)) },
@@ -486,26 +605,52 @@ private fun Section(t: String) {
     Text(t, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
 }
 
+/** Bitta karta ichidagi ro'yxat. */
+@Composable
+fun ListCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    GlassCard(modifier.fillMaxWidth()) { Column { content() } }
+}
+
+@Composable
+fun RowLine() = androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 64.dp), color = MaterialTheme.colorScheme.outlineVariant)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PlaceRow(icon: Int, title: String, sub: String, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+fun PlaceRow(icon: AppIcon, title: String, sub: String?, onLong: (() -> Unit)? = null, trailing: String? = null, onClick: () -> Unit) {
     Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLong)
-            .padding(12.dp),
+        Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLong).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Image(painterResource(icon), null, Modifier.size(40.dp))
-        Spacer(Modifier.width(12.dp))
+        AppIconView(icon, 36.dp)
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        if (trailing != null) Text(trailing, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .6f), modifier = Modifier.size(20.dp))
     }
+}
+
+/** Telefon fayllariga ruxsat holati va uni so'rash. Sozlamalardan qaytganda holat yangilanadi. */
+@Composable
+fun rememberFileAccess(): Pair<Boolean, () -> Unit> {
+    val context = LocalContext.current
+    var ok by remember { mutableStateOf(DeviceFiles.hasAccess(context)) }
+    val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { ok = DeviceFiles.hasAccess(context) }
+    val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        ok = DeviceFiles.hasAccess(context)
+        // "boshqa so'ralmasin" tanlangan bo'lsa, oyna chiqmaydi — ilova sozlamalari ochiladi
+        val act = context.findActivity()
+        if (!ok && act != null && !act.shouldShowRequestPermissionRationale(android.Manifest.permission.READ_EXTERNAL_STORAGE))
+            try { settings.launch(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName))) } catch (_: Exception) {}
+    }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { ok = DeviceFiles.hasAccess(context); onPauseOrDispose { } }
+    val ask: () -> Unit = {
+        if (android.os.Build.VERSION.SDK_INT < 30) perms.launch(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.WRITE_EXTERNAL_STORAGE))
+        else DeviceFiles.accessIntents(context).any { i -> try { settings.launch(i); true } catch (_: Exception) { false } }
+    }
+    return ok to ask
 }
 
 @Composable

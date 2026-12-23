@@ -1371,6 +1371,7 @@ body.mobile table.t td{min-width:52px}
     }
 
     private val sheetCss = """
+table.x td.fzb{background:#fff}
 .xhead{position:sticky;top:0;z-index:6;background:#E9EBF0}
 #fbar{display:none;align-items:center;gap:6px;padding:6px 8px;background:#fff;border-bottom:1px solid #D5D8DE}
 body.editing #fbar{display:flex}

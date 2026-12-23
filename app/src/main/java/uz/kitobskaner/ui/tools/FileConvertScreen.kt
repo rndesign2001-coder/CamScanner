@@ -54,7 +54,6 @@ import uz.kitobskaner.office.Fmt
 import uz.kitobskaner.office.FormatSniffer
 import uz.kitobskaner.office.OfficeConvert
 import uz.kitobskaner.pdf.PdfTools
-import uz.kitobskaner.ui.components.Icon3D
 import uz.kitobskaner.ui.components.ProgressDialog
 import uz.kitobskaner.ui.components.toast
 import uz.kitobskaner.ui.theme.GlassCard
@@ -135,7 +134,7 @@ fun FileConvertScreen(onBack: () -> Unit, onDone: (File) -> Unit, onPdfConvert: 
         ) {
             GlassCard(Modifier.fillMaxWidth(), onClick = { picker.launch(arrayOf("*/*")) }) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon3D(R.drawable.ic3d_files, 44.dp)
+                    uz.kitobskaner.ui.components.AppIconView(uz.kitobskaner.ui.components.AppIcon.FILE, 44.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(if (uri == null) stringResource(R.string.choose_file) else name, style = MaterialTheme.typography.titleSmall, maxLines = 2)
@@ -148,15 +147,15 @@ fun FileConvertScreen(onBack: () -> Unit, onDone: (File) -> Unit, onPdfConvert: 
             if (f != null) {
                 val options = buildList {
                     if (f == Fmt.PDF) {
-                        add(Triple("pdf2docx", R.string.to_docx, R.drawable.ic3d_word))
-                        add(Triple("pdf2xlsx", R.string.to_xlsx, R.drawable.ic3d_excel))
-                        add(Triple("pdf2jpg", R.string.to_images, R.drawable.ic3d_images))
-                        add(Triple("pdf2txt", R.string.to_txt, R.drawable.ic3d_txt))
+                        add(Triple("pdf2docx", R.string.to_docx, uz.kitobskaner.ui.components.AppIcon.WORD))
+                        add(Triple("pdf2xlsx", R.string.to_xlsx, uz.kitobskaner.ui.components.AppIcon.EXCEL))
+                        add(Triple("pdf2jpg", R.string.to_images, uz.kitobskaner.ui.components.AppIcon.IMAGES))
+                        add(Triple("pdf2txt", R.string.to_txt, uz.kitobskaner.ui.components.AppIcon.TXT))
                     }
-                    if (OfficeConvert.pdfSources(f)) add(Triple("pdf", R.string.to_pdf, R.drawable.ic3d_pdf))
-                    if (OfficeConvert.docxSources(f)) add(Triple("docx", R.string.to_docx, R.drawable.ic3d_word))
-                    if (OfficeConvert.xlsxSources(f)) add(Triple("xlsx", R.string.to_xlsx, R.drawable.ic3d_excel))
-                    if (f == Fmt.IMAGE) add(Triple("images", R.string.tool_images_pdf, R.drawable.ic3d_gallery))
+                    if (OfficeConvert.pdfSources(f)) add(Triple("pdf", R.string.to_pdf, uz.kitobskaner.ui.components.AppIcon.PDF))
+                    if (OfficeConvert.docxSources(f)) add(Triple("docx", R.string.to_docx, uz.kitobskaner.ui.components.AppIcon.WORD))
+                    if (OfficeConvert.xlsxSources(f)) add(Triple("xlsx", R.string.to_xlsx, uz.kitobskaner.ui.components.AppIcon.EXCEL))
+                    if (f == Fmt.IMAGE) add(Triple("images", R.string.tool_images_pdf, uz.kitobskaner.ui.components.AppIcon.GALLERY))
                 }
                 if (options.isEmpty()) Text(stringResource(R.string.no_conversions), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else Text(stringResource(R.string.convert_to), style = MaterialTheme.typography.labelLarge)
@@ -172,7 +171,7 @@ fun FileConvertScreen(onBack: () -> Unit, onDone: (File) -> Unit, onPdfConvert: 
                         }
                     }) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon3D(icon, 38.dp)
+                            uz.kitobskaner.ui.components.AppIconView(icon, 38.dp)
                             Spacer(Modifier.width(12.dp))
                             Text(stringResource(label), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null)

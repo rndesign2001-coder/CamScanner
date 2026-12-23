@@ -202,7 +202,7 @@ fun ConvertScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // QAYERDAN
-            Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp,
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp,
                 onClick = { if (!running) picker.launch(arrayOf("application/pdf")) }) {
                 Column(Modifier.padding(16.dp)) {
                     Text(stringResource(R.string.from).uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -233,7 +233,7 @@ fun ConvertScreen(
                 ) { Icon(Icons.Rounded.ArrowDownward, null, tint = Color.White) }
             }
             // QAYERGA
-            Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(stringResource(R.string.to).uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     TARGETS.forEach { t ->
@@ -259,7 +259,7 @@ fun ConvertScreen(
                 }
             }
             // Qo'shimcha sozlamalar
-            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp,
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp,
                 onClick = { showAdvanced = !showAdvanced }) {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
