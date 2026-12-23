@@ -47,7 +47,7 @@ object PdfStamp {
             val (iw, ih) = imageSize(m, w)
             p.alpha = (m.opacity * 255).toInt()
             spots(w, h, m.tiled, iw * 1.6f, max(ih * 1.8f, 60f)) { x, y ->
-                c.save(); c.translate(x, y); c.rotate(-m.angle); c.drawBitmap(m.image, null, android.graphics.RectF(-iw / 2, -ih / 2, iw / 2, ih / 2), p); c.restore()
+                c.save(); c.translate(x, h - y); c.rotate(-m.angle); c.drawBitmap(m.image, null, android.graphics.RectF(-iw / 2, -ih / 2, iw / 2, ih / 2), p); c.restore()
             }
         } else if (m.text.isNotBlank()) {
             p.typeface = tf; p.textSize = 100f
@@ -56,7 +56,7 @@ object PdfStamp {
             p.textSize = fs; p.color = m.rgb or (0xFF shl 24); p.alpha = (m.opacity * 255).toInt()
             val tw = unit * fs
             spots(w, h, m.tiled, max(tw * 1.25f, 90f), max(fs * 4.5f, 70f)) { x, y ->
-                c.save(); c.translate(x, y); c.rotate(-m.angle); c.drawText(m.text, -tw / 2, fs * .35f, p); c.restore()
+                c.save(); c.translate(x, h - y); c.rotate(-m.angle); c.drawText(m.text, -tw / 2, fs * .35f, p); c.restore()
             }
         }
         c.restore()

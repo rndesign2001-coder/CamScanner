@@ -22,7 +22,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -214,7 +214,7 @@ internal fun DataGroup() {
         Action(Icons.Rounded.Backup, stringResource(R.string.set_backup), stringResource(R.string.set_backup_sub, formatSize(sizes?.first ?: 0L))) {
             save.launch("QulayOfis-" + java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()) + ".zip")
         }
-        Action(Icons.Rounded.Restore, stringResource(R.string.set_restore), stringResource(R.string.set_restore_sub)) { open.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
+        Action(Icons.Rounded.Unarchive, stringResource(R.string.set_restore), stringResource(R.string.set_restore_sub)) { open.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
         Action(Icons.Rounded.CleaningServices, stringResource(R.string.set_cache), formatSize(sizes?.second ?: 0L)) {
             work { c -> val n = withContext(Dispatchers.IO) { cleanCache(c) }; if (n > 0) c.getString(R.string.cleaned, formatSize(n)) else c.getString(R.string.nothing_to_clean) }
         }

@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertTrue
@@ -225,7 +226,7 @@ class ScreensTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val photo = File(app.cacheDir, "sign.png").also { f -> f.outputStream().use { signPhoto().compress(Bitmap.CompressFormat.PNG, 100, it) } }
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        tap("Vositalar"); rule.onAllNodesWithText("Imzo va muhr").onFirst().performScrollTo().performClick()
+        tap("Vositalar"); rule.onAllNodesWithText("Imzo va muhr").onFirst().performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         waitText("Rasmdan ajratish"); shot("51_sign"); tap("Rasmdan ajratish")
         tap("Galereya"); answer(photo)
         waitText("Imzoni ajratish"); shot("52_region"); tap("Imzoni ajratish")
@@ -271,6 +272,8 @@ class ScreensTest {
         val wm = File(app.cacheDir, "wm.pdf")
         for ((n, m) in listOf("text" to mark(null, false, 0), "tiled" to mark(null, true, 0), "logo" to mark(logo, false, 0), "logos" to mark(logo, true, 0))) {
             uz.kitobskaner.pdf.PdfEdit.stamp(app, android.net.Uri.fromFile(src), m, null, wm)
+            // shaffoflik PDF'ning o'ziga yozilgan
+            com.tom_roush.pdfbox.pdmodel.PDDocument.load(wm).use { d -> val r = d.getPage(0).resources; assertTrue(r.extGStateNames.any { r.getExtGState(it).nonStrokingAlphaConstant == .5f }) }
             val real = page(wm, 0)
             // jonli ko'rinish PDF'dagi bilan mos
             val prev = Bitmap.createBitmap(real.width, real.height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
@@ -324,6 +327,8 @@ class ScreensTest {
         App.instance.settingsStore.update { it.copy(lockAfterMin = 0) }
         scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED); Thread.sleep(30); scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
         waitText("Ilova qulflangan"); shot("64_locked")
+        // qulf oynasi ortidagi ma'lumot ko'rinmaydi: chap yuqori sarlavha joyi bir xil rangda
+        scenario.onActivity { a -> val v = a.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b)); val c = b.getPixel(20, v.height / 2); for (y in 100 until v.height - 100 step 3) for (x in 20 until v.width / 5 step 3) assertTrue(b.getPixel(x, y) == c) }
         scenario.close()
         uz.kitobskaner.ui.settings.AppLock.unlock()
         App.instance.settingsStore.update { uz.kitobskaner.data.AppSettings(startTab = 1) }

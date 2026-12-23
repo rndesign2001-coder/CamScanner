@@ -66,7 +66,7 @@ fun LockScreen() {
     LaunchedEffect(Unit) { ask() }
     BackHandler { context.findActivity()?.moveTaskToBack(true) }
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).clickable(remember { MutableInteractionSource() }, null) {}.padding(32.dp),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface.copy(alpha = 1f)).clickable(remember { MutableInteractionSource() }, null) {}.padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
     ) {
         Image(painterResource(R.drawable.logo), null, Modifier.size(84.dp))
