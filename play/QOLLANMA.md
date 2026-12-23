@@ -45,6 +45,7 @@ Hujjat va imzolar telefondan chiqmaydi. Lekin Google ML Kit skaneri texnik ma’
 
 - Does your app collect or share user data: **Yes**
 - **App info and performance → Diagnostics** (qurilma modeli, Android va ilova versiyasi, ish tezligi): Collected **Yes**, Shared **No**, maqsadi **Analytics**
+- **Device or other IDs:** ML Kit sahifasidagi identifikatorlar qatori `play-services-mlkit-document-scanner` ga tegishli bo‘lsa, buni ham belgilang
 - Encrypted in transit: **Yes**
 - Users can request deletion: **No**
 
