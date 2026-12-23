@@ -232,7 +232,7 @@ class ScreensTest {
         waitText("Imzoni ajratish"); shot("52_region"); tap("Imzoni ajratish")
         rule.waitUntil(20000) { rule.onAllNodes(androidx.compose.ui.test.hasText("Saqlash").and(androidx.compose.ui.test.isEnabled())).fetchSemanticsNodes().isNotEmpty() }; shot("53_extracted")
         tap("Saqlash")
-        rule.waitUntil(20000) { App.instance.signatures.items.value.isNotEmpty() }
+        rule.waitUntil(20000) { rule.waitForIdle(); App.instance.signatures.items.value.isNotEmpty() }
         waitText("Hujjatga imzo/muhr qo‘yish"); shot("54_library"); tap("Hujjatga imzo/muhr qo‘yish"); answer(photo)
         waitText("Sana"); Thread.sleep(1500); tap("Sana"); waitText("Qo‘shish"); tap("Qo‘shish"); Thread.sleep(500); shot("55_place")
         scenario.close()
