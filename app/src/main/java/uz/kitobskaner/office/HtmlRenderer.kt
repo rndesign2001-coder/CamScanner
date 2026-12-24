@@ -51,7 +51,7 @@ class HtmlRenderer(
                 java.util.zip.ZipFile(tmp).use { z ->
                     for (e in z.entries()) {
                         if (e.isDirectory) continue
-                        val b = try { z.getInputStream(e).use { it.readBytes() } } catch (_: Exception) { continue }
+                        val b = try { z.getInputStream(e).use { Ooxml.readTolerant(it) } } catch (_: Exception) { continue }
                         total += b.size
                         if (total > 400L * 1024 * 1024) throw IllegalStateException("too large")
                         out[e.name.removePrefix("/")] = b
@@ -62,10 +62,10 @@ class HtmlRenderer(
             } catch (_: Exception) {
             }
             // zaxira: oqimli o'qish (markaziy katalog buzilgan fayllar uchun)
-            if (out.isEmpty() || !out.keys.any { it == "[Content_Types].xml" }) {
+            if (out.isEmpty() || out.keys.none { it.endsWith("[Content_Types].xml", true) }) {
                 tmp.inputStream().use { readZipEntries(it, out) }
             }
-            return out
+            return Ooxml.normalize(out)
         } finally {
             tmp.delete()
         }
@@ -139,7 +139,7 @@ class HtmlRenderer(
     private fun rels(files: Map<String, ByteArray>, path: String): Map<String, String> {
         val dir = path.substringBeforeLast('/', "")
         val relPath = (if (dir.isEmpty()) "" else "$dir/") + "_rels/" + path.substringAfterLast('/') + ".rels"
-        val b = files[relPath] ?: return emptyMap()
+        val b = files[relPath] ?: files.entries.firstOrNull { it.key.equals(relPath, true) }?.value ?: return emptyMap()
         val out = HashMap<String, String>()
         val p = parser(b)
         while (p.next() != XmlPullParser.END_DOCUMENT) {
@@ -147,7 +147,7 @@ class HtmlRenderer(
                 val id = p.a("Id") ?: continue
                 val t = p.a("Target") ?: continue
                 if (p.a("TargetMode") == "External") { out[id] = t; continue }
-                out[id] = resolve(dir, t)
+                out[id] = resolve(dir, t).let { r -> if (r in files) r else Ooxml.resolve(dir, t) }
             }
         }
         return out
@@ -768,17 +768,110 @@ body.mobile table.t td{min-width:52px}
     /** w:body, w:hdr, w:ftr, w:footnote... ichidagi bloklar; oxirgi w:sectPr qaytadi. */
     private fun docxBlocks(p: XmlPullParser, d: Docx, out: StringBuilder): Sect? {
         var last: Sect? = null
+        p.children({ n -> if (n == "w:sectPr") last = p.readSect() else docxBlock(n, p, d, out) })
+        return last
+    }
+
+    private fun docxBlock(n: String, p: XmlPullParser, d: Docx, out: StringBuilder) {
+        when (n) {
+            "w:p" -> out.append(docxPara(p, d))
+            "w:tbl" -> out.append(docxTable(p, d))
+            "w:sdt" -> p.children({ c -> if (c == "w:sdtContent") docxBlocks(p, d, out) else p.skipTag() })
+            "w:customXml", "w:smartTag", "w:ins", "w:moveTo" -> docxBlocks(p, d, out)
+            "mc:AlternateContent" -> { var done = false; p.children({ c -> if (!done && (c == "mc:Choice" || c == "mc:Fallback")) { done = true; docxBlocks(p, d, out) } else p.skipTag() }) }
+            "m:oMathPara", "m:oMath" -> out.append("<div style=\"text-align:center\">").append(math(p)).append("</div>")
+            else -> p.skipTag()
+        }
+    }
+
+    /** Word formulasi (OMML) → HTML. Joriy element ichidagilar o'qiladi. */
+    private fun math(p: XmlPullParser): String {
+        val sb = StringBuilder()
+        /** Nomlangan bo'laklar (m:num, m:den, m:e, m:sup...) va xususiyatlar (chr, begChr...). */
+        fun parts(): Pair<ArrayList<Pair<String, String>>, HashMap<String, String?>> {
+            val l = ArrayList<Pair<String, String>>(); val pr = HashMap<String, String?>()
+            p.children({ c -> if (c.endsWith("Pr")) p.children({ x -> pr[x] = p.a("m:val") ?: "1"; p.skipTag() }) else l += c to math(p) })
+            return l to pr
+        }
+        fun List<Pair<String, String>>.g(n: String) = firstOrNull { it.first == n }?.second ?: ""
+        fun off(v: String?) = v == "1" || v == "on" || v == "true"
+        fun stack(top: String, mid: String, bot: String) =
+            "<span style=\"display:inline-block;vertical-align:middle;text-align:center;line-height:1.15\">" + (if (top.isEmpty()) "" else "<span style=\"display:block;font-size:.7em\">$top</span>") +
+                "<span style=\"display:block\">$mid</span>" + (if (bot.isEmpty()) "" else "<span style=\"display:block;font-size:.7em\">$bot</span>") + "</span>"
         p.children({ n ->
             when (n) {
-                "w:p" -> out.append(docxPara(p, d))
-                "w:tbl" -> out.append(docxTable(p, d))
-                "w:sdt" -> p.children({ c -> if (c == "w:sdtContent") docxBlocks(p, d, out) else p.skipTag() })
-                "w:customXml", "w:smartTag", "w:ins", "w:moveTo" -> docxBlocks(p, d, out)
-                "w:sectPr" -> last = p.readSect()
-                else -> p.skipTag()
+                "m:r" -> {
+                    var plain = false; var col: String? = null
+                    p.children({ c ->
+                        when (c) {
+                            "a:rPr" -> p.children({ x -> if (x == "a:solidFill") col = p.readColor(mathTheme) else p.skipTag() })
+                            "w:rPr" -> p.children({ x -> if (x == "w:color") col = p.a("w:val")?.takeIf { it.length == 6 }; p.skipTag() })
+                            "m:rPr" -> p.children({ x -> if (x == "m:nor" || x == "m:sty" && p.a("m:val") == "p") plain = true; p.skipTag() })
+                            "m:t", "w:t" -> { val t = StringBuilder(); p.children({ p.skipTag() }, { t.append(it) }); val x = esc(mathAlpha(t.toString())); sb.append((if (plain) x else "<i>$x</i>").let { h -> if (col != null) "<span style=\"color:#$col\">$h</span>" else h }) }
+                            else -> p.skipTag()
+                        }
+                    })
+                }
+                "m:f" -> { val (l, pr) = parts()
+                    if (pr["m:type"] == "lin" || pr["m:type"] == "skw") sb.append(l.g("m:num")).append("/").append(l.g("m:den"))
+                    else sb.append("<span style=\"display:inline-block;vertical-align:middle;text-align:center;line-height:1.2;margin:0 2px\"><span style=\"display:block;padding:0 3px${if (pr["m:type"] == "noBar") "" else ";border-bottom:1px solid"}\">${l.g("m:num")}</span><span style=\"display:block;padding:0 3px\">${l.g("m:den")}</span></span>") }
+                "m:sSup" -> { val (l, _) = parts(); sb.append(l.g("m:e")).append("<sup style=\"line-height:0\">${l.g("m:sup")}</sup>") }
+                "m:sSub" -> { val (l, _) = parts(); sb.append(l.g("m:e")).append("<sub style=\"line-height:0\">${l.g("m:sub")}</sub>") }
+                "m:sSubSup" -> { val (l, _) = parts(); sb.append(l.g("m:e")).append(stack(l.g("m:sup"), "", l.g("m:sub"))) }
+                "m:sPre" -> { val (l, _) = parts(); sb.append(stack(l.g("m:sup"), "", l.g("m:sub"))).append(l.g("m:e")) }
+                "m:rad" -> { val (l, pr) = parts(); val dg = l.g("m:deg")
+                    sb.append(if (dg.isEmpty() || off(pr["m:degHide"])) "" else "<sup style=\"line-height:0;font-size:.6em\">$dg</sup>").append("√<span style=\"border-top:1px solid;padding:0 2px\">${l.g("m:e")}</span>") }
+                "m:nary" -> { val (l, pr) = parts()
+                    sb.append(stack(if (off(pr["m:supHide"])) "" else l.g("m:sup"), "<span style=\"font-size:1.5em;line-height:1\">${esc(pr["m:chr"] ?: "∫")}</span>", if (off(pr["m:subHide"])) "" else l.g("m:sub"))).append(l.g("m:e")) }
+                "m:d" -> { val (l, pr) = parts()
+                    sb.append(esc(pr["m:begChr"] ?: "(").ifBlank { "" }).append(l.filter { it.first == "m:e" }.joinToString(esc(pr["m:sepChr"] ?: "|")) { it.second }).append(esc(pr["m:endChr"] ?: ")").ifBlank { "" }) }
+                "m:m" -> { sb.append("<span style=\"display:inline-table;vertical-align:middle\">")
+                    p.children({ r -> if (r == "m:mr") { val (l, _) = parts(); sb.append("<span style=\"display:table-row\">"); l.forEach { sb.append("<span style=\"display:table-cell;padding:0 5px;text-align:center\">${it.second}</span>") }; sb.append("</span>") } else p.skipTag() })
+                    sb.append("</span>") }
+                "m:eqArr" -> { val (l, _) = parts(); sb.append("<span style=\"display:inline-block;vertical-align:middle\">" + l.joinToString("") { "<span style=\"display:block\">${it.second.replace("&amp;", "")}</span>" } + "</span>") }
+                "m:func" -> { val (l, _) = parts(); sb.append(l.g("m:fName")).append(" ").append(l.g("m:e")) }
+                "m:limLow" -> { val (l, _) = parts(); sb.append(stack("", l.g("m:e"), l.g("m:lim"))) }
+                "m:limUpp" -> { val (l, _) = parts(); sb.append(stack(l.g("m:lim"), l.g("m:e"), "")) }
+                "m:groupChr" -> { val (l, pr) = parts(); val ch = esc(pr["m:chr"] ?: "⏟"); sb.append(if (pr["m:pos"] == "top") stack(ch, l.g("m:e"), "") else stack("", l.g("m:e"), ch)) }
+                "m:acc" -> { val (l, pr) = parts(); sb.append(l.g("m:e")).append(esc(pr["m:chr"] ?: "\u0302")) }
+                "m:bar" -> { val (l, pr) = parts(); sb.append("<span style=\"border-${if (pr["m:pos"] == "top") "top" else "bottom"}:1px solid\">${l.g("m:e")}</span>") }
+                else -> if (n.endsWith("Pr")) p.skipTag() else sb.append(math(p))
             }
         })
-        return last
+        return sb.toString()
+    }
+
+    /** 𝑥, 𝛽 kabi maxsus matematik harflar ko'p telefon shriftida yo'q — oddiy harfga (x, β) almashtiriladi. */
+    private fun mathAlpha(t: String) = if (t.none { it == '\uD835' }) t else Regex("\uD835[\uDC00-\uDFFF]").replace(t) { java.text.Normalizer.normalize(it.value, java.text.Normalizer.Form.NFKC) }
+
+    private fun mathObj(p: XmlPullParser): String {
+        val id = p.eid(); val block = p.name == "m:oMathPara"
+        val h = math(p)
+        return "<span" + (id?.let { " data-r=\"$it\" data-obj=\"1\"" } ?: "") + " class=\"mth\" contenteditable=\"false\" style=\"font-family:'Cambria','Caladea',serif;${if (block) "display:block;text-align:center" else ""}\">$h</span>"
+    }
+
+    /** Paragraf ichidagi elementlar; to'ldiriladigan maydonlar (w:sdt) istalgancha ichma-ich bo'lishi mumkin. */
+    private fun docxInline(n: String, p: XmlPullParser, d: Docx, base: RunStyle, out: StringBuilder, onRun: (() -> Unit) -> Unit = { it() }) {
+        fun all() { p.children({ c -> docxInline(c, p, d, base, out, onRun) }) }
+        when (n) {
+            "w:r" -> onRun { out.append(docxRun(p, d, base)) }
+            "w:sdt" -> p.children({ c -> if (c == "w:sdtContent") all() else p.skipTag() })
+            "w:hyperlink" -> {
+                val href = p.a("r:id")?.let { d.rels[it] }
+                val anchor = p.a("w:anchor")
+                val inner = StringBuilder()
+                p.children({ c -> docxInline(c, p, d, base, inner) })
+                out.append(if (href != null) "<a href=\"${esc(href)}\">$inner</a>" else if (anchor != null) "<a data-a=\"${esc(anchor)}\">$inner</a>" else inner)
+            }
+            "w:fldSimple" -> {
+                val f = if (hfMode) pageField(p.a("w:instr") ?: "") else null
+                if (f != null) { out.append(f); p.skipTag() } else all()
+            }
+            "w:ins", "w:smartTag", "w:customXml", "w:moveTo", "w:dir", "w:bdo" -> all()
+            "m:oMath", "m:oMathPara" -> out.append(mathObj(p))
+            "mc:AlternateContent" -> { var done = false; p.children({ c -> if (!done && (c == "mc:Choice" || c == "mc:Fallback")) { done = true; all() } else p.skipTag() }) }
+            else -> p.skipTag()
+        }
     }
 
     /** Bloklarni (p, h1..h6) oddiy div'ga aylantiradi — tahrir dvigateli ularni paragraf deb hisoblamasin. */
@@ -829,27 +922,12 @@ body.mobile table.t td{min-width:52px}
             when (n) {
                 "w:bookmarkStart" -> { p.a("w:name")?.let { if (it != "_GoBack") marks += it }; p.skipTag() }
                 "w:pPr" -> p.readParaProps(ps, d, num)
-                "w:r" -> {
+                else -> docxInline(n, p, d, ps.run, content) { run ->
                     val before = content.length
                     pageBreakFlag = false
-                    content.append(docxRun(p, d, ps.run))
+                    run()
                     if (pageBreakFlag && brk == null) brk = if (before == 0) "before" else "after"
                 }
-                "w:sdt" -> p.children({ c -> if (c == "w:sdtContent") p.children({ cc -> if (cc == "w:r") content.append(docxRun(p, d, ps.run)) else p.skipTag() }) else p.skipTag() })
-                "w:hyperlink" -> {
-                    val href = p.a("r:id")?.let { d.rels[it] }
-                    val anchor = p.a("w:anchor")
-                    val inner = StringBuilder()
-                    p.children({ c -> if (c == "w:r") inner.append(docxRun(p, d, ps.run)) else p.skipTag() })
-                    content.append(if (href != null) "<a href=\"${esc(href)}\">$inner</a>" else if (anchor != null) "<a data-a=\"${esc(anchor)}\">$inner</a>" else inner)
-                }
-                "w:fldSimple" -> {
-                    val f = if (hfMode) pageField(p.a("w:instr") ?: "") else null
-                    if (f != null) { content.append(f); p.skipTag() }
-                    else p.children({ c -> if (c == "w:r") content.append(docxRun(p, d, ps.run)) else p.skipTag() })
-                }
-                "w:ins", "w:smartTag", "w:customXml", "w:moveTo" -> p.children({ c -> if (c == "w:r") content.append(docxRun(p, d, ps.run)) else p.skipTag() })
-                else -> p.skipTag()
             }
         })
         val css = StringBuilder()
@@ -976,6 +1054,10 @@ body.mobile table.t td{min-width:52px}
                 "w:noBreakHyphen" -> { sb.append("&#8209;"); p.skipTag() }
                 "w:softHyphen", "w:lastRenderedPageBreak", "w:proofErr" -> p.skipTag()
                 "w:sym" -> { p.a("w:char")?.toIntOrNull(16)?.let { sb.append("&#$it;") }; obj = true; p.skipTag() }
+                "w:ruby" -> {
+                    obj = true
+                    p.children({ c -> if (c == "w:rubyBase" || c == "w:rt") { if (c == "w:rt") sb.append("<sup style=\"line-height:0\">"); p.children({ x -> docxInline(x, p, d, base, sb) }); if (c == "w:rt") sb.append("</sup>") } else p.skipTag() })
+                }
                 "w:drawing", "w:pict", "mc:AlternateContent", "w:object" -> { sb.append(docxDrawing(p, d)); obj = true }
                 else -> { obj = true; p.skipTag() }
             }
@@ -1073,8 +1155,10 @@ body.mobile table.t td{min-width:52px}
         fun tr() {
             var trAttr = p.eid()?.let { " data-tr=\"$it\"" } ?: ""
             val cells = ArrayList<TCell>()
-            p.children({ c ->
+            fun tcs() { p.children({ c ->
                 when (c) {
+                    "w:sdt" -> p.children({ x -> if (x == "w:sdtContent") tcs() else p.skipTag() })
+                    "w:customXml", "w:ins" -> tcs()
                     "w:trPr" -> p.children({ x ->
                         when (x) {
                             "w:tblHeader" -> trAttr += " data-th=\"1\""
@@ -1105,19 +1189,25 @@ body.mobile table.t td{min-width:52px}
                                         p.skipTag()
                                     }
                                 })
-                                "w:p" -> cell.append(docxPara(p, d))
-                                "w:tbl" -> cell.append(docxTable(p, d))
-                                "w:sdt" -> p.children({ x -> if (x == "w:sdtContent") docxBlocks(p, d, cell) else p.skipTag() })
-                                else -> p.skipTag()
+                                else -> docxBlock(cc, p, d, cell)
                             }
                         })
                         cells += TCell(span, merge, fill, va, width, cb, cell.toString())
                     }
                     else -> p.skipTag()
                 }
-            })
+            }) }
+            tcs()
             rows += TRow(trAttr, cells)
         }
+        fun trs() { p.children({ y ->
+            when (y) {
+                "w:tr" -> tr()
+                "w:sdt" -> p.children({ x -> if (x == "w:sdtContent") trs() else p.skipTag() })
+                "w:customXml", "w:ins" -> trs()
+                else -> p.skipTag()
+            }
+        }) }
         try {
             p.children({ n ->
                 when (n) {
@@ -1146,8 +1236,8 @@ body.mobile table.t td{min-width:52px}
                         }
                     })
                     "w:tr" -> tr()
-                    "w:sdt" -> p.children({ x -> if (x == "w:sdtContent") p.children({ y -> if (y == "w:tr") tr() else p.skipTag() }) else p.skipTag() })
-                    "w:customXml", "w:ins" -> p.children({ y -> if (y == "w:tr") tr() else p.skipTag() })
+                    "w:sdt" -> p.children({ x -> if (x == "w:sdtContent") trs() else p.skipTag() })
+                    "w:customXml", "w:ins" -> trs()
                     else -> p.skipTag()
                 }
             })
@@ -1263,7 +1353,7 @@ body.mobile table.t td{min-width:52px}
             while (p.next() != XmlPullParser.END_DOCUMENT) {
                 if (p.eventType != XmlPullParser.START_TAG) continue
                 when (p.name) {
-                    "numFmt" -> { p.a("numFmtId")?.toIntOrNull()?.let { customFmt[it] = p.a("formatCode") ?: "" } }
+                    "numFmt" -> { p.a("numFmtId")?.toIntOrNull()?.let { p.a("formatCode")?.takeIf { c -> c.isNotBlank() }?.let { c -> customFmt[it] = c } } }
                     "fonts" -> p.children({ n ->
                         if (n == "font") {
                             var bb = false; var ii = false; var uu = false; var sz = 11f; var col: String? = null
@@ -1546,11 +1636,11 @@ body.mobile .sheet{background:transparent;box-shadow:none}
                     val xf = xfs.getOrNull(s)
                     var numeric = false
                     val text = when (t) {
-                        "s" -> v.toIntOrNull()?.let { shared.getOrNull(it) } ?: v
+                        "s" -> v.trim().toIntOrNull()?.let { shared.getOrNull(it) } ?: v
                         "b" -> if (v == "1") "TRUE" else "FALSE"
                         "str", "inlineStr", "e" -> v
                         else -> {
-                            val d = v.toDoubleOrNull()
+                            val d = v.trim().toDoubleOrNull()
                             if (d == null) v else { numeric = true; formatNumber(d, xf?.numFmt ?: 0, customFmt, date1904) }
                         }
                     }
@@ -1676,6 +1766,43 @@ body.mobile .sheet{background:transparent;box-shadow:none}
 
     private fun String?.in72(def: Float): Float = (this?.toFloatOrNull() ?: def).coerceIn(0f, 4f) * 72
 
+    /** Varaqdagi shakl yoki matn qutisi: to'ldirish, chegara va matni. */
+    private fun sheetShape(p: XmlPullParser, theme: Map<String, String>): String {
+        var fill: String? = null; var line: String? = null; var font: String? = null
+        var noFill = false; var noLine = false; var round = false; var anchor = "flex-start"
+        val text = StringBuilder()
+        p.children({ n ->
+            when (n.substringAfter(':')) {
+                "spPr" -> p.children({ c ->
+                    when (c) {
+                        "a:solidFill" -> fill = p.readColor(theme, true)
+                        "a:gradFill" -> fill = p.readGradient(theme, true).firstOrNull()
+                        "a:noFill" -> { noFill = true; p.skipTag() }
+                        "a:prstGeom" -> { round = p.a("prst") == "ellipse"; p.skipTag() }
+                        "a:ln" -> p.children({ l -> if (l == "a:solidFill") line = p.readColor(theme) else { if (l == "a:noFill") noLine = true; p.skipTag() } })
+                        else -> p.skipTag()
+                    }
+                })
+                "style" -> p.children({ c ->
+                    val idx = p.a("idx"); val col = p.readColor(theme)
+                    when (c) { "a:fillRef" -> if (idx != "0" && fill == null) fill = col; "a:lnRef" -> if (idx != "0" && line == null) line = col; "a:fontRef" -> font = col }
+                })
+                "txBody" -> p.children({ c ->
+                    when (c) {
+                        "a:bodyPr" -> { anchor = when (p.a("anchor")) { "ctr" -> "center"; "b" -> "flex-end"; else -> "flex-start" }; p.skipTag() }
+                        "a:p" -> text.append(plainBlocks(readPptPara(p, theme).html(FloatArray(9) { 11f }, null, null, font, 1f, false)))
+                        else -> p.skipTag()
+                    }
+                })
+                else -> p.skipTag()
+            }
+        })
+        val f = if (noFill) null else fill; val l = if (noLine) null else line
+        if (f == null && l == null && text.isEmpty()) return ""
+        return "<div style=\"width:100%;height:100%;box-sizing:border-box;overflow:hidden;white-space:normal;padding:2pt 5pt;display:flex;flex-direction:column;justify-content:$anchor;${f?.let { "background:#$it;" } ?: ""}${l?.let { "border:1px solid #$it;" } ?: ""}${if (round) "border-radius:50%;" else ""}\">" +
+            text.toString().replace("<p style=\"", "<p style=\"margin:0;") + "</div>"
+    }
+
     /** Varaq ustidagi rasm va diagrammalar; joylashuvi (katak + siljish) JS tomonda hisoblanadi. */
     private fun xlsxDrawings(files: Map<String, ByteArray>, sheetPath: String, theme: Map<String, String>, values: (String) -> List<String>): String {
         val dp = rels(files, sheetPath).values.firstOrNull { it.contains("drawings/drawing") } ?: return ""
@@ -1704,6 +1831,7 @@ body.mobile .sheet{background:transparent;box-shadow:none}
                     "rowOff" -> at[side + 3] = num() / 9525f
                     "ext" -> if (p.depth == depth + 1 || ex == 0f) { ex = (p.a("cx")?.toFloatOrNull() ?: 0f) / 9525f; ey = (p.a("cy")?.toFloatOrNull() ?: 0f) / 9525f }
                     "Fallback" -> p.skipTag()
+                    "sp" -> { val t = sheetShape(p, theme); if (html.isEmpty()) html = t }
                     "blip" -> if (html.isEmpty()) image(files, p.a("r:embed")?.let { rl[it] })?.let { html = "<img src=\"$it\">" }
                     "chart" -> if (html.isEmpty()) p.a("r:id")?.let { rl[it] }?.let { files[it] }?.let { c ->
                         val w = if (ex > 0) ex else maxOf(120f, (at[4] - at[0]) * 64 + at[5] - at[1])
@@ -1794,13 +1922,30 @@ body.mobile .sheet{background:transparent;box-shadow:none}
                 break
             }
         }
+        themePath?.let { out["@theme"] = it }
         out["tx1"] = out["dk1"] ?: "000000"; out["bg1"] = out["lt1"] ?: "FFFFFF"
         out["tx2"] = out["dk2"] ?: "44546A"; out["bg2"] = out["lt2"] ?: "E7E6E6"
         return out
     }
 
+    /** Mavzu ranglarini slayd ustasidagi jadval bo'yicha almashtiradi (to'q fonli mavzularda bg1=dk1, tx1=lt1). */
+    private fun mapColors(th: Map<String, String>, b: ByteArray?, tag: String): Map<String, String> {
+        if (b == null) return th
+        val p = parser(b)
+        while (p.next() != XmlPullParser.END_DOCUMENT) {
+            if (p.eventType != XmlPullParser.START_TAG) continue
+            if (p.name == "p:cSld") { p.skipTag(); continue }
+            if (p.name != tag) continue
+            val out = HashMap(th)
+            for (k in listOf("bg1", "tx1", "bg2", "tx2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"))
+                p.a(k)?.let { v -> th[v] }?.let { out[k] = it }
+            return out
+        }
+        return th
+    }
+
     /** Rang elementini (srgbClr, schemeClr, sysClr, prstClr) o'qiydi, lumMod/lumOff/shade/tint taxminiy. */
-    private fun XmlPullParser.colorElement(theme: Map<String, String>): String? {
+    private fun XmlPullParser.colorElement(theme: Map<String, String>, alpha: Boolean = false): String? {
         val n = name
         var col: String? = when (n) {
             "a:srgbClr" -> a("val")
@@ -1809,36 +1954,68 @@ body.mobile .sheet{background:transparent;box-shadow:none}
             "a:prstClr" -> when (a("val")) { "black" -> "000000"; "white" -> "FFFFFF"; "red" -> "FF0000"; "blue" -> "0000FF"; "green" -> "008000"; "yellow" -> "FFFF00"; "gray", "grey" -> "808080"; else -> null }
             else -> null
         }
-        var lumMod = 1f; var lumOff = 0f; var shade = 1f; var tint = 1f
+        var lumMod = 1f; var lumOff = 0f; var shade = 1f; var tint = 1f; var al = 1f
         children({ m ->
             val v = (a("val")?.toFloatOrNull() ?: 100000f) / 100000f
-            when (m) { "a:lumMod" -> lumMod = v; "a:lumOff" -> lumOff = v; "a:shade" -> shade = v; "a:tint" -> tint = v }
+            when (m) { "a:lumMod" -> lumMod = v; "a:lumOff" -> lumOff = v; "a:shade" -> shade = v; "a:tint" -> tint = v; "a:alpha" -> al = v }
             skipTag()
         })
         if (col != null && (lumMod != 1f || lumOff != 0f)) col = adjust(col, lumMod, lumOff)
         if (col != null && shade != 1f) col = adjust(col, shade, 0f)
         if (col != null && tint != 1f) col = adjust(col, tint, 1f - tint)
+        if (alpha && col != null && col.length == 6 && al < 1f) col += String.format("%02X", (al.coerceIn(0f, 1f) * 255).roundToInt())
         return col
     }
 
     /** Joriy element (solidFill, fillRef, ...) ichidagi birinchi rangni o'qiydi. */
-    private fun XmlPullParser.readColor(theme: Map<String, String>): String? {
+    private fun XmlPullParser.readColor(theme: Map<String, String>, alpha: Boolean = false): String? {
         var c: String? = null
         children({ n ->
-            if (n == "a:srgbClr" || n == "a:schemeClr" || n == "a:sysClr" || n == "a:prstClr") { val v = colorElement(theme); if (c == null) c = v }
+            if (n == "a:srgbClr" || n == "a:schemeClr" || n == "a:sysClr" || n == "a:prstClr") { val v = colorElement(theme, alpha); if (c == null) c = v }
             else skipTag()
         })
         return c
     }
 
-    /** gradFill — birinchi va oxirgi to'xtash nuqtalari. */
-    private fun XmlPullParser.readGradient(theme: Map<String, String>): List<String> {
-        val out = ArrayList<String>()
+    private var gradAngle = 90f
+    private var gradPath = false
+    private var mathTheme: Map<String, String> = schemeDefault
+    private var defAlign: String? = null
+    private var lvlAlign: String? = null
+    private val styleFills = HashMap<String, List<String>>()
+
+    /** Mavzuning [idx]-to'ldirish uslubi (fillStyleLst), phClr o'rnida [col]: tekis rang yoki gradient. */
+    private fun themeFill(files: Map<String, ByteArray>, theme: Map<String, String>, idx: Int, col: String): List<String> {
+        val path = theme["@theme"] ?: return listOf(col)
+        return styleFills.getOrPut("$path|$idx|$col") {
+            var out = listOf(col)
+            try {
+                val th = theme + ("phClr" to col)
+                val p = parser(files.getValue(path))
+                while (p.next() != XmlPullParser.END_DOCUMENT) if (p.eventType == XmlPullParser.START_TAG && p.name == "a:fillStyleLst") {
+                    var k = 0
+                    p.children({ n ->
+                        k++
+                        if (k != idx) p.skipTag()
+                        else if (n == "a:solidFill") p.readColor(th, true)?.let { out = listOf(it) }
+                        else if (n == "a:gradFill") p.readGradient(th, true).takeIf { it.isNotEmpty() }?.let { out = it }
+                        else p.skipTag()
+                    })
+                    break
+                }
+            } catch (_: Exception) {}
+            out
+        }
+    }
+
+    /** gradFill — to'xtash nuqtalari (joylashuv tartibida). */
+    private fun XmlPullParser.readGradient(theme: Map<String, String>, alpha: Boolean = false): List<String> {
+        val out = ArrayList<Pair<Float, String>>()
         children({ n ->
-            if (n == "a:gsLst") children({ g -> if (g == "a:gs") readColor(theme)?.let { out += it } else skipTag() })
-            else skipTag()
+            if (n == "a:gsLst") children({ g -> if (g == "a:gs") { val pos = a("pos")?.toFloatOrNull() ?: 0f; readColor(theme, alpha)?.let { out += pos to it } } else skipTag() })
+            else { if (n == "a:lin") gradAngle = (a("ang")?.toFloatOrNull() ?: 5400000f) / 60000f; if (n == "a:path") gradPath = true; skipTag() }
         })
-        return out
+        return out.sortedBy { it.first }.map { it.second }
     }
 
     private fun adjust(hex: String, mod: Float, off: Float): String {
@@ -1870,19 +2047,25 @@ body.mobile .sheet{background:transparent;box-shadow:none}
         var bodyColor: String? = null
         val bodyBullet = BooleanArray(9) { true }
         var titleBold = false
+        var titleCaps = false
+        var titleAlign: String? = null
+        var bodyAlign: String? = null
+        var otherAlign: String? = null
     }
 
-    private fun XmlPullParser.readLevelStyles(sizes: FloatArray, bullets: BooleanArray?, theme: Map<String, String>, color: Array<String?>?, bold: BooleanArray? = null) {
+    private fun XmlPullParser.readLevelStyles(sizes: FloatArray, bullets: BooleanArray?, theme: Map<String, String>, color: Array<String?>?, bold: BooleanArray? = null, caps: BooleanArray? = null) {
         children({ n ->
             val m = Regex("a:lvl(\\d)pPr").matchEntire(n)
             if (m != null) {
                 val lvl = m.groupValues[1].toInt() - 1
                 var hasBullet: Boolean? = null
+                if (lvl == 0) a("algn")?.let { al -> lvlAlign = when (al) { "ctr" -> "center"; "r" -> "right"; "just" -> "justify"; else -> "left" } }
                 children({ c ->
                     when (c) {
                         "a:defRPr" -> {
                             a("sz")?.toFloatOrNull()?.let { if (lvl in 0..8) sizes[lvl] = it / 100f }
                             if (lvl == 0 && a("b") == "1") bold?.set(0, true)
+                            if (lvl == 0 && a("cap") == "all") caps?.set(0, true)
                             children({ d -> if (d == "a:solidFill" && lvl == 0) { val v = readColor(theme); if (color != null && v != null) color[0] = v } else skipTag() })
                         }
                         "a:buNone" -> { hasBullet = false; skipTag() }
@@ -1902,9 +2085,9 @@ body.mobile .sheet{background:transparent;box-shadow:none}
             if (p.eventType == XmlPullParser.START_TAG && p.name == "p:txStyles") {
                 p.children({ n ->
                     when (n) {
-                        "p:titleStyle" -> { val c = arrayOf<String?>(null); val bo = BooleanArray(1); p.readLevelStyles(st.title, null, theme, c, bo); st.titleColor = c[0]; st.titleBold = bo[0] }
-                        "p:bodyStyle" -> { val c = arrayOf<String?>(null); p.readLevelStyles(st.body, st.bodyBullet, theme, c); st.bodyColor = c[0] }
-                        "p:otherStyle" -> p.readLevelStyles(st.other, null, theme, null)
+                        "p:titleStyle" -> { val c = arrayOf<String?>(null); val bo = BooleanArray(1); val cp = BooleanArray(1); lvlAlign = null; p.readLevelStyles(st.title, null, theme, c, bo, cp); st.titleCaps = cp[0]; st.titleAlign = lvlAlign; st.titleColor = c[0]; st.titleBold = bo[0] }
+                        "p:bodyStyle" -> { val c = arrayOf<String?>(null); lvlAlign = null; p.readLevelStyles(st.body, st.bodyBullet, theme, c); st.bodyAlign = lvlAlign; st.bodyColor = c[0] }
+                        "p:otherStyle" -> { lvlAlign = null; p.readLevelStyles(st.other, null, theme, null); st.otherAlign = defAlign ?: lvlAlign }
                         else -> p.skipTag()
                     }
                 })
@@ -1934,6 +2117,7 @@ body.mobile .sheet{background:transparent;box-shadow:none}
                 if (p.eventType != XmlPullParser.START_TAG) continue
                 when (p.name) {
                     "p:sldSz" -> { sw = p.a("cx")?.toFloatOrNull() ?: sw; sh = p.a("cy")?.toFloatOrNull() ?: sh }
+                    "p:defaultTextStyle" -> { lvlAlign = null; p.readLevelStyles(FloatArray(9), null, schemeDefault, null); defAlign = lvlAlign }
                     "p:sldId" -> p.a("r:id")?.let { presRels[it] }?.let { if (files.containsKey(it)) order += it }
                 }
             }
@@ -1946,10 +2130,11 @@ body.mobile .sheet{background:transparent;box-shadow:none}
         val body = StringBuilder()
         val thumbs = StringBuilder()
         val masterCache = HashMap<String, Triple<TxStyles, Map<String, String>, String?>>()
+        val bgs = LinkedHashMap<String, String>()
         order.forEachIndexed { i, path ->
             val inner = StringBuilder()
-            var bg = "FFFFFF"
-            var bgImg: String? = null
+            var bg = "#FFFFFF"
+            var tx = "000000"
             try {
                 part = "$i"
                 val xml = tagXml(files.getValue(path), PPTX_TAGS)
@@ -1957,12 +2142,17 @@ body.mobile .sheet{background:transparent;box-shadow:none}
                 val layoutPath = slideRels.values.firstOrNull { it.contains("slideLayouts/") }
                 val layoutRels = layoutPath?.let { rels(files, it) } ?: emptyMap()
                 val masterPath = layoutRels.values.firstOrNull { it.contains("slideMasters/") }
-                val (styles, theme, masterBg) = masterCache.getOrPut(masterPath ?: "") {
+                val (masterSt, masterTheme, masterBg) = masterCache.getOrPut(masterPath ?: "") {
                     val themePath = masterPath?.let { rels(files, it).values.firstOrNull { v -> v.contains("theme/") } }
-                    val th = themeColors(files, themePath)
+                    val th = mapColors(themeColors(files, themePath), masterPath?.let { files[it] }, "p:clrMap")
                     val st = masterPath?.let { files[it] }?.let { masterStyles(it, th) } ?: TxStyles()
-                    Triple(st, th, masterPath?.let { files[it] }?.let { slideBg(it, th) })
+                    Triple(st, th, slideBg(files, masterPath, masterPath?.let { files[it] }, th))
                 }
+                // maket va slayd rang jadvalini almashtirishi mumkin
+                val theme = mapColors(mapColors(masterTheme, layoutPath?.let { files[it] }, "a:overrideClrMapping"), xml, "a:overrideClrMapping")
+                val styles = if (theme === masterTheme) masterSt else masterPath?.let { files[it] }?.let { masterStyles(it, theme) } ?: masterSt
+                tx = theme["tx1"] ?: "000000"
+                mathTheme = theme
                 val ph = HashMap<String, PhInfo>()
                 layoutPath?.let { lp -> files[lp]?.let { collectPlaceholders(it, ph, theme) } }
                 masterPath?.let { mp -> files[mp]?.let { b ->
@@ -1981,8 +2171,7 @@ body.mobile .sheet{background:transparent;box-shadow:none}
                         }
                     }
                 } }
-                bg = slideBg(xml, theme) ?: layoutPath?.let { files[it] }?.let { slideBg(it, theme) } ?: masterBg ?: "FFFFFF"
-                if (bg.startsWith("img:")) { bgImg = bg.removePrefix("img:"); bg = "FFFFFF" }
+                bg = slideBg(files, path, xml, theme) ?: slideBg(files, layoutPath, layoutPath?.let { files[it] }, theme) ?: masterBg ?: "#FFFFFF"
                 // maket va master'dagi bezak shakllari (logo, chiziqlar) — joy egalarisiz
                 val ctxSlide = Ctx(files, slideRels, theme, ph, styles)
                 if (showMasterShapes(xml)) {
@@ -1993,11 +2182,13 @@ body.mobile .sheet{background:transparent;box-shadow:none}
             } catch (e: Throwable) {
                 inner.append("<div class=\"sp\" style=\"left:20pt;top:20pt;width:400pt;height:40pt;color:#888\">⚠</div>")
             }
-            val bgCss = if (bgImg != null) "background:#$bg url('$bgImg') center/cover no-repeat" else "background:#$bg"
-            body.append("<div class=\"slide-wrap\" id=\"s$i\"><div class=\"no\">${i + 1} / ${order.size}</div><div class=\"slide\" style=\"width:${fmt(W)}pt;height:${fmt(H)}pt;$bgCss\">$inner</div></div>")
+            // fon rasmi ko'p slaydda takrorlanadi — bir marta yoziladi
+            val bgClass = if (bg.length > 400) bgs.getOrPut(bg) { "bg${bgs.size}" } else null
+            val bgCss = if (bgClass == null) "background:$bg" else ""
+            body.append("<div class=\"slide-wrap\" id=\"s$i\"><div class=\"no\">${i + 1} / ${order.size}</div><div class=\"slide${bgClass?.let { " $it" } ?: ""}\" style=\"width:${fmt(W)}pt;height:${fmt(H)}pt;${if (tx != "000000") "color:#$tx;" else ""}$bgCss\">$inner</div></div>")
             thumbs.append("<button onclick=\"go($i)\">${i + 1}</button>")
         }
-        return slidesPage(title, body.toString(), thumbs.toString(), order.size)
+        return slidesPage(title, (if (bgs.isEmpty()) "" else "<style>" + bgs.entries.joinToString("") { ".${it.value}{background:${it.key}}" } + "</style>") + body.toString(), thumbs.toString(), order.size)
     }
 
     /** Slaydlar sahifasi (PPTX, PPT, ODP): ro'yxat, raqamlar paneli, namoyish rejimi, konspekt. */
@@ -2070,26 +2261,68 @@ if(window.matchMedia)window.matchMedia('print').addListener(function(m){if(m.mat
         return true
     }
 
-    private fun slideBg(b: ByteArray, theme: Map<String, String>): String? {
-        val p = parser(b)
+    /** Slayd foni CSS ko'rinishida: rang, gradient yoki rasm (slayd, maket, usta yoki mavzuning o'zidan). */
+    private fun slideBg(files: Map<String, ByteArray>, path: String?, b: ByteArray?, theme: Map<String, String>): String? {
+        val p = parser(b ?: return null)
         while (p.next() != XmlPullParser.END_DOCUMENT) {
             if (p.eventType == XmlPullParser.START_TAG && p.name == "p:bg") {
                 var c: String? = null
                 p.children({ n ->
                     if (n == "p:bgPr") p.children({ m ->
                         when (m) {
-                            "a:solidFill" -> c = p.readColor(theme)
-                            "a:gradFill" -> c = p.readGradient(theme).firstOrNull()
+                            "a:solidFill" -> c = solidCss(p, theme)
+                            "a:gradFill" -> c = gradCss(p, theme)
+                            "a:blipFill" -> c = blipCss(p, files, path)
                             else -> p.skipTag()
                         }
                     })
-                    else if (n == "p:bgRef") c = p.readColor(theme)
+                    else if (n == "p:bgRef") {
+                        val idx = p.a("idx")?.toIntOrNull() ?: 0
+                        val col = p.readColor(theme)
+                        c = if (idx > 1000 && col != null) themeBg(files, theme, idx - 1000, col) ?: "#$col" else col?.let { "#$it" }
+                    }
                     else p.skipTag()
                 })
                 return c
             }
             if (p.eventType == XmlPullParser.START_TAG && p.name == "p:spTree") return null
         }
+        return null
+    }
+
+    private fun solidCss(p: XmlPullParser, th: Map<String, String>) = p.readColor(th)?.let { "#$it" }
+
+    private fun gradCss(p: XmlPullParser, th: Map<String, String>): String? {
+        gradAngle = 90f; gradPath = false
+        val g = p.readGradient(th)
+        if (g.isEmpty()) return null
+        if (g.size == 1) return "#${g[0]}"
+        return if (gradPath) "radial-gradient(circle," + g.joinToString(",") { "#$it" } + ")" else "linear-gradient(${fmt(gradAngle + 90f)}deg," + g.joinToString(",") { "#$it" } + ")"
+    }
+
+    private fun blipCss(p: XmlPullParser, files: Map<String, ByteArray>, path: String?): String? {
+        var id: String? = null; var tile = false
+        p.children({ c -> if (c == "a:blip") id = p.a("r:embed") else if (c == "a:tile") tile = true; p.skipTag() })
+        val src = image(files, id?.let { rels(files, path ?: return null)[it] }) ?: return null
+        return "url('$src') " + if (tile) "0 0/auto repeat" else "center/100% 100% no-repeat"
+    }
+
+    /** Mavzudagi fon uslubi (bgFillStyleLst). */
+    private fun themeBg(files: Map<String, ByteArray>, theme: Map<String, String>, idx: Int, col: String): String? {
+        val path = theme["@theme"] ?: return null
+        try {
+            val th = theme + ("phClr" to col)
+            val p = parser(files[path] ?: return null)
+            while (p.next() != XmlPullParser.END_DOCUMENT) if (p.eventType == XmlPullParser.START_TAG && p.name == "a:bgFillStyleLst") {
+                var k = 0; var out: String? = null
+                p.children({ n ->
+                    k++
+                    if (k != idx) p.skipTag()
+                    else when (n) { "a:solidFill" -> out = solidCss(p, th); "a:gradFill" -> out = gradCss(p, th); "a:blipFill" -> out = blipCss(p, files, path); else -> p.skipTag() }
+                })
+                return out
+            }
+        } catch (_: Exception) {}
         return null
     }
 
@@ -2112,10 +2345,7 @@ if(window.matchMedia)window.matchMedia('print').addListener(function(m){if(m.mat
                     "p:txBody" -> p.children({ c ->
                         when (c) {
                             "a:bodyPr" -> { info.anchor = p.a("anchor"); p.skipTag() }
-                            "a:lstStyle" -> { val col = arrayOf<String?>(null); val bo = BooleanArray(1); p.readLevelStyles(info.sizes, null, theme, col, bo); info.color = col[0]; info.bold = bo[0] }
-                            "a:p" -> p.children({ pp ->
-                                if (pp == "a:pPr") { info.align = when (p.a("algn")) { "ctr" -> "center"; "r" -> "right"; else -> info.align }; p.skipTag() } else p.skipTag()
-                            })
+                            "a:lstStyle" -> { val col = arrayOf<String?>(null); val bo = BooleanArray(1); lvlAlign = null; p.readLevelStyles(info.sizes, null, theme, col, bo); lvlAlign?.let { info.align = it }; info.color = col[0]; info.bold = bo[0] }
                             else -> p.skipTag()
                         }
                     })
@@ -2248,12 +2478,18 @@ if(window.matchMedia)window.matchMedia('print').addListener(function(m){if(m.mat
         val insets = floatArrayOf(7.2f, 3.6f, 7.2f, 3.6f)
         var txBox = false
         var styleFill: String? = null
+        var styleGrad: List<String>? = null
         var styleFont: String? = null
         var styleLine: String? = null
         var noFill = false
         var fontScale = 1f
         var vert = false
         var custPath: String? = null
+        var ang = 90f
+        var round = 0.16667f
+        val ownSizes = FloatArray(9)
+        var ownColor: String? = null
+        var ownAlign: String? = null
         val paras = ArrayList<PptPara>()
         p.children({ n ->
             when (n) {
@@ -2269,7 +2505,7 @@ if(window.matchMedia)window.matchMedia('print').addListener(function(m){if(m.mat
                 })
                 "p:style" -> p.children({ c ->
                     when (c) {
-                        "a:fillRef" -> { val idx = p.a("idx"); val col = p.readColor(theme); if (idx != "0") styleFill = col }
+                        "a:fillRef" -> { val idx = p.a("idx"); val col = p.readColor(theme); if (idx != "0" && col != null) { val f = themeFill(ctx.files, theme, idx?.toIntOrNull() ?: 1, col); if (f.size > 1) styleGrad = f else styleFill = f[0] } }
                         "a:lnRef" -> { val idx = p.a("idx"); val col = p.readColor(theme); if (idx != "0") styleLine = col }
                         "a:fontRef" -> styleFont = p.readColor(theme)
                         else -> p.skipTag()
@@ -2278,16 +2514,17 @@ if(window.matchMedia)window.matchMedia('print').addListener(function(m){if(m.mat
                 "p:spPr" -> p.children({ c ->
                     when (c) {
                         "a:xfrm" -> { val x = Xfrm(); p.readXfrm(x); xf = x }
-                        "a:solidFill" -> fill = p.readColor(theme)
-                        "a:gradFill" -> grad = p.readGradient(theme)
+                        "a:solidFill" -> fill = p.readColor(theme, true)
+                        "a:gradFill" -> { gradAngle = 90f; grad = p.readGradient(theme, true); ang = gradAngle }
                         "a:noFill" -> { noFill = true; p.skipTag() }
-                        "a:prstGeom" -> { geom = p.a("prst") ?: "rect"; p.skipTag() }
+                        "a:prstGeom" -> { geom = p.a("prst") ?: "rect"
+                            p.children({ v -> if (v == "a:avLst") p.children({ if (geom == "roundRect") p.a("fmla")?.removePrefix("val ")?.trim()?.toFloatOrNull()?.let { round = (it / 100000f).coerceIn(0f, .5f) }; p.skipTag() }) else p.skipTag() }) }
                         "a:custGeom" -> { geom = "cust"; custPath = p.readCustGeom() }
                         "a:ln" -> {
                             p.a("w")?.toFloatOrNull()?.let { lineW = maxOf(0.5f, it / 12700f) }
                             p.children({ l ->
                                 when (l) {
-                                    "a:solidFill" -> line = p.readColor(theme)
+                                    "a:solidFill" -> line = p.readColor(theme, true)
                                     "a:noFill" -> { noLine = true; p.skipTag() }
                                     else -> p.skipTag()
                                 }
@@ -2311,6 +2548,7 @@ if(window.matchMedia)window.matchMedia('print').addListener(function(m){if(m.mat
                                 p.skipTag()
                             })
                         }
+                        "a:lstStyle" -> { val c1 = arrayOf<String?>(null); lvlAlign = null; p.readLevelStyles(ownSizes, null, theme, c1); ownColor = c1[0]; ownAlign = lvlAlign }
                         "a:p" -> paras += readPptPara(p, theme)
                         else -> p.skipTag()
                     }
@@ -2319,6 +2557,7 @@ if(window.matchMedia)window.matchMedia('print').addListener(function(m){if(m.mat
             }
         })
         if (decorOnly && ph != null) return ""
+        if (fill == null && grad == null && !noFill) grad = styleGrad
         val phInfo = ph?.let { ctx.ph[it] ?: ctx.ph[phType] }
         val box = xf ?: phInfo?.xf?.takeIf { it.w > 0 }?.let { Xfrm(it.x, it.y, it.w, it.h) } ?: return ""
         val m = map(box)
@@ -2345,12 +2584,12 @@ if(window.matchMedia)window.matchMedia('print').addListener(function(m){if(m.mat
         val bgColor = if (noFill) null else fill ?: if (isShape && grad == null) styleFill else null
         when {
             bgColor != null -> st.append("background:#$bgColor;")
-            grad != null && grad!!.isNotEmpty() && !noFill -> st.append("background:linear-gradient(#${grad!!.first()},#${grad!!.last()});")
+            grad != null && grad!!.isNotEmpty() && !noFill -> st.append("background:linear-gradient(${fmt(ang + 90f)}deg,${grad!!.joinToString(",") { "#$it" }}${if (grad!!.size == 1) ",#" + grad!![0] else ""});")
         }
         if (!noLine) (line ?: if (isShape && (bgColor != null || grad != null)) styleLine else null)?.let { st.append("border:${fmt(lineW)}pt solid #$it;") }
         when (geom) {
             "ellipse", "flowChartConnector" -> st.append("border-radius:50%;")
-            "roundRect", "flowChartAlternateProcess" -> st.append("border-radius:${fmt(minOf(m.w, m.h) / 12700f * 0.16f)}pt;")
+            "roundRect", "flowChartAlternateProcess" -> st.append("border-radius:${fmt(minOf(m.w, m.h) / 12700f * round)}pt;")
             "triangle" -> st.append("clip-path:polygon(50% 0,100% 100%,0 100%);")
             "rtTriangle" -> st.append("clip-path:polygon(0 0,100% 100%,0 100%);")
             "diamond", "flowChartDecision" -> st.append("clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);")
@@ -2374,20 +2613,22 @@ if(window.matchMedia)window.matchMedia('print').addListener(function(m){if(m.mat
         val sizes = FloatArray(9) { lvl ->
             val fromPh = phInfo?.sizes?.get(lvl) ?: 0f
             when {
+                ownSizes[lvl] > 0f -> ownSizes[lvl]
                 fromPh > 0f -> fromPh
                 phType == "subTitle" -> 20f
                 phType in setOf("dt", "ftr", "sldNum") -> 12f
                 else -> levelSizes[lvl]
             }
         }
-        val defAlign = phInfo?.align ?: when {
-            phType == "ctrTitle" || phType == "subTitle" -> "center"
-            isShape -> "center"
-            else -> null
+        val defAlign = ownAlign ?: phInfo?.align ?: when {
+            phType == "ctrTitle" || phType == "title" -> styles.titleAlign
+            phType == "body" || phType == "obj" || phType == "subTitle" -> styles.bodyAlign
+            else -> styles.otherAlign
         }
         val bullets = if (phType == "body" || phType == "obj") styles.bodyBullet else null
         val defColor = when {
-            isShape && bgColor != null -> styleFont ?: "FFFFFF"
+            ownColor != null -> ownColor
+            isShape && styleFont != null -> styleFont
             phInfo?.color != null -> phInfo.color
             phType == "title" || phType == "ctrTitle" -> styles.titleColor ?: theme["tx1"]
             phType == "body" || phType == "obj" || phType == "subTitle" -> styles.bodyColor ?: theme["tx1"]
@@ -2395,8 +2636,17 @@ if(window.matchMedia)window.matchMedia('print').addListener(function(m){if(m.mat
         }
         val bold = (phType == "title" || phType == "ctrTitle") && (styles.titleBold || phInfo?.bold == true)
         val text = StringBuilder()
-        for (pp in paras) text.append(pp.html(sizes, defAlign, bullets, defColor, fontScale, bold))
-        val anc = anchor ?: phInfo?.anchor ?: if (isShape) "ctr" else if (phType == "title" || phType == "ctrTitle") "ctr" else "t"
+        val caps = (phType == "title" || phType == "ctrTitle") && styles.titleCaps
+        val nums = IntArray(9)
+        for (pp in paras) {
+            val l = pp.lvl.coerceIn(0, 8)
+            if (pp.runs.isNotEmpty()) {
+                if (pp.auto != null) { nums[l] = if (nums[l] == 0) pp.start else nums[l] + 1; pp.bullet = autoNum(pp.auto!!, nums[l]) } else nums[l] = 0
+                for (k in l + 1..8) nums[k] = 0
+            }
+            text.append(pp.html(sizes, defAlign, bullets, defColor, fontScale, bold).let { h -> if (caps) h.replaceFirst("style=\"", "style=\"text-transform:uppercase;") else h })
+        }
+        val anc = anchor ?: phInfo?.anchor ?: if (phType == "title" || phType == "ctrTitle") "ctr" else "t"
         st.append("justify-content:${when (anc) { "ctr" -> "center"; "b" -> "flex-end"; else -> "flex-start" }};")
         if (vert) st.append("writing-mode:vertical-rl;")
         val img = imgFill?.let { image(ctx.files, ctx.rels[it]) }?.let { "<img src=\"$it\" style=\"position:absolute;inset:0\">" } ?: ""
@@ -2408,9 +2658,23 @@ if(window.matchMedia)window.matchMedia('print').addListener(function(m){if(m.mat
         return "<div class=\"sp$phe\"$sa$tx style=\"$st\">$img$text</div>"
     }
 
-    private class PptRun(val text: String, val css: String, val size: Float, val br: Boolean = false, val id: String? = null, val obj: Boolean = false)
+    private class PptRun(val text: String, val css: String, val size: Float, val br: Boolean = false, val id: String? = null, val obj: Boolean = false) { var html: String? = null }
 
-    private inner class PptPara(val align: String?, val bullet: String?, val noBullet: Boolean, val lvl: Int, val defSz: Float, val runs: List<PptRun>, val spaceBefore: Float, val id: String?) {
+    /** PowerPoint raqamli ro'yxat belgisi: arabicPeriod → "1.", alphaLcParenR → "a)", romanUcPeriod → "I." */
+    private fun autoNum(type: String, n: Int): String {
+        val c = when {
+            type.startsWith("alpha") -> { var x = n; val t = StringBuilder(); while (x > 0) { t.insert(0, 'A' + (x - 1) % 26); x = (x - 1) / 26 }; t.toString() }
+            type.startsWith("roman") -> roman(n)
+            else -> n.toString()
+        }.let { if (type.contains("Lc")) it.lowercase() else it }
+        return if (type.endsWith("ParenBoth")) "($c)" else if (type.endsWith("ParenR")) "$c)" else if (type.endsWith("Period")) "$c." else c
+    }
+
+    private inner class PptPara(val align: String?, var bullet: String?, val noBullet: Boolean, val lvl: Int, val defSz: Float, val runs: List<PptRun>, val spaceBefore: Float, val id: String?) {
+        var auto: String? = null
+        var start = 1
+        var indent: Float? = null
+        var marL: Float? = null
         fun html(sizes: FloatArray, defAlign: String?, bullets: BooleanArray?, defColor: String?, scale: Float, bold: Boolean): String {
             val base = (if (defSz > 0) defSz else sizes[lvl.coerceIn(0, 8)]) * scale
             val st = StringBuilder("font-size:${fmt(base)}pt;")
@@ -2426,12 +2690,16 @@ if(window.matchMedia)window.matchMedia('print').addListener(function(m){if(m.mat
                 bullets != null && bullets[lvl.coerceIn(0, 8)] -> if (lvl == 0) "•" else "–"
                 else -> null
             }
-            if (b != null) st.append("padding-left:${18 + lvl * 20}pt;text-indent:-16pt;") else if (lvl > 0) st.append("padding-left:${lvl * 20}pt;")
+            if (b != null) st.append("padding-left:${18 + lvl * 20}pt;text-indent:-16pt;") else {
+                val ml = marL ?: if (lvl > 0) lvl * 20f else 0f
+                if (ml > 0) st.append("padding-left:${fmt(ml)}pt;")
+                indent?.takeIf { it > 0 || ml > 0 }?.let { st.append("text-indent:${fmt(maxOf(it, -ml))}pt;") }
+            }
             val body = runs.joinToString("") { r ->
                 if (r.br) "<br>" else {
                     val css = r.css + if (r.size > 0) "font-size:${fmt(r.size * scale)}pt;" else ""
                     val ra = (r.id?.let { " data-r=\"$it\"" } ?: "") + if (r.obj && r.id != null) " data-obj=\"1\" contenteditable=\"false\"" else ""
-                    if (css.isEmpty() && ra.isEmpty()) esc(r.text) else "<span$ra${if (css.isEmpty()) "" else " style=\"$css\""}>${esc(r.text)}</span>"
+                    if (css.isEmpty() && ra.isEmpty()) esc(r.text) else "<span$ra${if (css.isEmpty()) "" else " style=\"$css\""}>${r.html ?: esc(r.text)}</span>"
                 }
             }
             return "<p$pa style=\"$st\">${if (b != null) "<span class=\"bul\" contenteditable=\"false\" style=\"display:inline-block;width:16pt;text-indent:0\">${esc(b)}</span>" else ""}$body</p>"
@@ -2443,6 +2711,10 @@ if(window.matchMedia)window.matchMedia('print').addListener(function(m){if(m.mat
         var align: String? = null
         var bullet: String? = null
         var noBullet = false
+        var auto: String? = null
+        var start = 1
+        var indent: Float? = null
+        var marL: Float? = null
         var lvl = 0
         var defSz = 0f
         var spaceBefore = 0f
@@ -2452,10 +2724,12 @@ if(window.matchMedia)window.matchMedia('print').addListener(function(m){if(m.mat
                 "a:pPr" -> {
                     align = when (p.a("algn")) { "ctr" -> "center"; "r" -> "right"; "just" -> "justify"; "l" -> "left"; else -> null }
                     lvl = p.a("lvl")?.toIntOrNull() ?: 0
+                    indent = p.a("indent")?.toFloatOrNull()?.let { it / 12700f }
+                    marL = p.a("marL")?.toFloatOrNull()?.let { it / 12700f }
                     p.children({ c ->
                         when (c) {
                             "a:buChar" -> { bullet = p.a("char"); p.skipTag() }
-                            "a:buAutoNum" -> { bullet = "•"; p.skipTag() }
+                            "a:buAutoNum" -> { bullet = "•"; auto = p.a("type") ?: "arabicPeriod"; start = p.a("startAt")?.toIntOrNull() ?: 1; p.skipTag() }
                             "a:buNone" -> { noBullet = true; p.skipTag() }
                             "a:defRPr" -> { p.a("sz")?.toFloatOrNull()?.let { defSz = it / 100f }; p.skipTag() }
                             "a:spcBef" -> p.children({ s -> if (s == "a:spcPts") p.a("val")?.toFloatOrNull()?.let { spaceBefore = it / 100f }; p.skipTag() })
@@ -2496,12 +2770,13 @@ if(window.matchMedia)window.matchMedia('print').addListener(function(m){if(m.mat
                     })
                     runs += PptRun(t.toString(), css, size, id = rid, obj = isFld)
                 }
+                "a14:m" -> { val rid = p.eid(); val h = math(p); runs += PptRun("", "", 0f, id = rid, obj = true).also { it.html = h } }
                 "a:br" -> { runs += PptRun("", "", 0f, br = true); p.skipTag() }
                 "a:endParaRPr" -> { p.a("sz")?.toFloatOrNull()?.let { if (defSz == 0f && runs.isEmpty()) defSz = it / 100f }; p.skipTag() }
                 else -> p.skipTag()
             }
         })
-        return PptPara(align, bullet, noBullet, lvl, defSz, runs, spaceBefore, pid)
+        return PptPara(align, bullet, noBullet, lvl, defSz, runs, spaceBefore, pid).also { it.auto = auto; it.start = start; it.indent = indent; it.marL = marL }
     }
 
     private fun renderPic(p: XmlPullParser, ctx: Ctx, map: (Xfrm) -> Xfrm, sid: String?): String {
@@ -2558,6 +2833,10 @@ if(window.matchMedia)window.matchMedia('print').addListener(function(m){if(m.mat
         val spans = HashMap<Int, Int>() // qator*1000+ustun → gridSpan
         var cellSz = 0f
         val rows = ArrayList<List<Pair<String, String?>>>()
+        val rowH = ArrayList<Float>()
+        val vspans = HashMap<Int, Int>()
+        val anchors = HashMap<Int, String>()
+        var firstRow = false; var band = false; var styleId = ""
         p.children({ n ->
             when (n) {
                 "p:xfrm" -> p.readXfrm(xf)
@@ -2571,21 +2850,59 @@ if(window.matchMedia)window.matchMedia('print').addListener(function(m){if(m.mat
                         if (ev == XmlPullParser.END_DOCUMENT) break
                         if (ev == XmlPullParser.END_TAG && p.depth == depth) break
                         if (ev == XmlPullParser.START_TAG) when (p.name) {
-                            "a:tr" -> row = ArrayList()
+                            "a:tr" -> { row = ArrayList(); rowH += (p.a("h")?.toFloatOrNull() ?: 0f) / 12700f }
+                            "a:tblPr" -> { firstRow = p.a("firstRow") == "1"; band = p.a("bandRow") == "1" }
+                            "a:tableStyleId" -> styleId = p.nextText().trim().uppercase()
                             "c:chart" -> if (chart == null) chart = p.a("r:id")
                             "a:gridCol" -> colW += p.a("w")?.toFloatOrNull() ?: 0f
-                            "a:rPr" -> if (cellSz == 0f) cellSz = (p.a("sz")?.toFloatOrNull() ?: 0f) / 100f
                             "a:tc" -> {
-                                if (p.a("hMerge") == "1") { p.skipTag(); continue }
+                                if (p.a("hMerge") == "1" || p.a("vMerge") == "1") { p.skipTag(); continue }
+                                p.a("rowSpan")?.toIntOrNull()?.let { if (it > 1) vspans[rows.size * 1000 + (row?.size ?: 0)] = it }
                                 p.a("gridSpan")?.toIntOrNull()?.let { if (it > 1) spans[rows.size * 1000 + (row?.size ?: 0)] = it }
                                 cell = StringBuilder(); cellFill = null
                             }
-                            "a:p" -> if (cell != null && cell!!.isNotEmpty()) cell!!.append("<br>")
+                            "a:p" -> cell?.let { cl ->
+                                var al = ""; val t = StringBuilder()
+                                p.children({ c ->
+                                    when (c) {
+                                        "a:pPr" -> { al = when (p.a("algn")) { "ctr" -> "center"; "r" -> "right"; "just" -> "justify"; else -> "" }; p.skipTag() }
+                                        "a:r", "a:fld" -> {
+                                            val css = StringBuilder(); val txt = StringBuilder()
+                                            p.children({ x ->
+                                                when (x) {
+                                                    "a:rPr" -> {
+                                                        val z = (p.a("sz")?.toFloatOrNull() ?: 0f) / 100f
+                                                        if (z > 0) { if (cellSz == 0f) cellSz = z; if (z != cellSz) css.append("font-size:${fmt(z)}pt;") }
+                                                        p.a("b")?.let { css.append(if (it == "1" || it == "true") "font-weight:bold;" else "font-weight:normal;") }
+                                                        if (p.a("i").let { it == "1" || it == "true" }) css.append("font-style:italic;")
+                                                        if (p.a("u").let { it != null && it != "none" }) css.append("text-decoration:underline;")
+                                                        p.children({ f ->
+                                                            when (f) {
+                                                                "a:solidFill" -> p.readColor(theme)?.let { css.append("color:#$it;") }
+                                                                "a:latin" -> { p.a("typeface")?.takeIf { !it.startsWith("+") }?.let { css.append("font-family:'${esc(it.replace("'", ""))}',sans-serif;") }; p.skipTag() }
+                                                                else -> p.skipTag()
+                                                            }
+                                                        })
+                                                    }
+                                                    "a:t" -> p.children({ p.skipTag() }, { txt.append(it) })
+                                                    else -> p.skipTag()
+                                                }
+                                            })
+                                            t.append(if (css.isEmpty()) esc(txt.toString()) else "<span style=\"$css\">${esc(txt.toString())}</span>")
+                                        }
+                                        "a:br" -> { t.append("<br>"); p.skipTag() }
+                                        "m:oMath", "m:oMathPara", "a14:m" -> t.append(math(p))
+                                        else -> p.skipTag()
+                                    }
+                                })
+                                cl.append("<div${if (al.isEmpty()) "" else " style=\"text-align:$al\""}>${t.ifEmpty { "<br>" }}</div>")
+                            }
                             "a:tcPr" -> {
-                                p.children({ c -> if (c == "a:solidFill") cellFill = p.readColor(theme) else p.skipTag() })
+                                when (p.a("anchor")) { "ctr" -> "middle"; "b" -> "bottom"; else -> null }?.let { anchors[rows.size * 1000 + (row?.size ?: 0)] = it }
+                                p.children({ c -> when (c) { "a:solidFill" -> cellFill = p.readColor(theme, true); "a:gradFill" -> cellFill = p.readGradient(theme, true).firstOrNull(); "a:noFill" -> { cellFill = "FFFFFF00"; p.skipTag() }; else -> p.skipTag() } })
                                 // tcPr tugadi — END_TAG children ichida iste'mol qilindi
                             }
-                        } else if (ev == XmlPullParser.TEXT) cell?.append(esc(p.text))
+                        }
                         else if (ev == XmlPullParser.END_TAG) when (p.name) {
                             "a:tc" -> { cell?.let { row?.add(it.toString() to cellFill) }; cell = null }
                             "a:tr" -> { row?.let { rows += it }; row = null }
@@ -2602,15 +2919,22 @@ if(window.matchMedia)window.matchMedia('print').addListener(function(m){if(m.mat
         } }
         if (rows.isEmpty()) return ""
         val sb = StringBuilder("<div class=\"sp\"${sid?.let { " data-s=\"$it\"" } ?: ""} style=\"${pos(map(xf))}padding:0\"><table class=\"pt\"${if (cellSz > 0) " style=\"font-size:${fmt(cellSz)}pt\"" else ""}>")
+        val accent = theme["accent1"] ?: "4472C4"
+        val grid = styleId == "{5940675A-B579-460E-94D1-54222C63F5DA}"
+        val plain = grid || styleId.isEmpty() || styleId == "{2D5ABB26-0587-4C30-8999-92F81FD0307C}"
         val tw = colW.sum()
         if (tw > 0) sb.append("<colgroup>").append(colW.joinToString("") { "<col style=\"width:${fmt(it / tw * 100)}%\">" }).append("</colgroup>")
         rows.forEachIndexed { i, r ->
-            sb.append("<tr>")
+            sb.append(if (rowH.getOrElse(i) { 0f } > 0) "<tr style=\"height:${fmt(rowH[i])}pt\">" else "<tr>")
             r.forEachIndexed { ci, (c, f) ->
-                val sp = spans[i * 1000 + ci]?.let { " colspan=\"$it\"" } ?: ""
-                val bg = f ?: if (i == 0) theme["accent1"] else if (i % 2 == 1) "E9EBF5" else "CFD5EA"
-                val color = if (f == null && i == 0) "color:#fff;font-weight:bold;" else ""
-                sb.append("<td$sp style=\"background:#$bg;$color\">$c</td>")
+                val key = i * 1000 + ci
+                val sp = (spans[key]?.let { " colspan=\"$it\"" } ?: "") + (vspans[key]?.let { " rowspan=\"$it\"" } ?: "")
+                val head = firstRow && i == 0
+                // uslubsiz jadval (No Style) — fonsiz; aks holda odatdagi "Medium Style 2"
+                val bg = f ?: if (plain) null else if (head) accent else if (band && (i - (if (firstRow) 1 else 0)) % 2 == 0) adjust(accent, .4f, .6f) else adjust(accent, .2f, .8f)
+                val css = (bg?.let { "background:#$it;" } ?: "") + (if (head && !plain) "color:#${theme["bg1"] ?: "FFFFFF"};font-weight:bold;" else "") +
+                    (if (grid) "border:1px solid;" else if (plain) "border:0;" else "") + (anchors[key]?.let { "vertical-align:$it;" } ?: "")
+                sb.append("<td$sp style=\"$css\">$c</td>")
             }
             sb.append("</tr>")
         }
@@ -3511,8 +3835,8 @@ body.mobile .page{font-size:17px!important;line-height:1.65}
             return sb.toString()
         }
 
-        val PPTX_TAGS = listOf("a:p", "a:r", "a:fld", "p:sp", "p:pic", "p:graphicFrame", "p:grpSp", "p:cxnSp")
-        val DOCX_TAGS = listOf("w:p", "w:r", "w:tbl", "w:tr")
+        val PPTX_TAGS = listOf("a:p", "a:r", "a:fld", "a14:m", "p:sp", "p:pic", "p:graphicFrame", "p:grpSp", "p:cxnSp")
+        val DOCX_TAGS = listOf("w:p", "w:r", "w:tbl", "w:tr", "m:oMath", "m:oMathPara")
 
         fun escStatic(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 

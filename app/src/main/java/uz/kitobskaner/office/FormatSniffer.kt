@@ -59,12 +59,19 @@ object FormatSniffer {
             if (b.indexOf("opendocument.text", 0, head) >= 0) return Fmt.ODT
             if (b.indexOf("opendocument.spreadsheet", 0, head) >= 0) return Fmt.ODS
             if (b.indexOf("opendocument.presentation", 0, head) >= 0) return Fmt.ODP
-            // OOXML: markaziy katalogdagi qism nomlari
+            // OOXML: faqat arxivning o'z yozuvlari qaraladi. Baytlardan qidirib bo'lmaydi: taqdimot ichidagi
+            // diagramma uchun qo'yilgan Excel fayli siqilmay saqlansa, uning nomlari ham topilib qoladi.
+            val names = zipNames(b)
+            fun main(dir: String, file: String) = names.any { it.startsWith("$dir/$file") && it.endsWith(".xml") && it.count { c -> c == '/' } == 1 }
             return when {
-                b.indexOf("word/document.xml") >= 0 || b.indexOf("word/document2.xml") >= 0 -> Fmt.DOCX
-                b.indexOf("xl/workbook.xml") >= 0 -> Fmt.XLSX
-                b.indexOf("ppt/presentation.xml") >= 0 -> Fmt.PPTX
-                b.indexOf("content.xml") >= 0 && byExt in setOf(Fmt.ODT, Fmt.ODS, Fmt.ODP) -> byExt
+                main("ppt", "presentation") -> Fmt.PPTX
+                main("word", "document") -> Fmt.DOCX
+                main("xl", "workbook") -> Fmt.XLSX
+                "content.xml" in names && byExt in setOf(Fmt.ODT, Fmt.ODS, Fmt.ODP) -> byExt
+                // nostandart joylashuv
+                names.any { it.startsWith("ppt/slides/") || it.endsWith("/presentation.xml") || it == "presentation.xml" } -> Fmt.PPTX
+                names.any { it.startsWith("word/") || it.endsWith("/document.xml") || it == "document.xml" } -> Fmt.DOCX
+                names.any { (it.startsWith("xl/") || it.endsWith("/workbook.xml") || it == "workbook.xml") && it.endsWith(".xml") } && "xl/workbook.bin" !in names -> Fmt.XLSX
                 else -> if (byExt in setOf(Fmt.DOCX, Fmt.XLSX, Fmt.PPTX, Fmt.EPUB)) byExt else Fmt.UNKNOWN
             }
         }
@@ -95,6 +102,27 @@ object FormatSniffer {
             return if (byExt == Fmt.CSV || byExt == Fmt.HTML) byExt else Fmt.TXT
         }
         return byExt
+    }
+
+    /** ZIP markaziy katalogidagi nomlar (kichik harfda, "/" bilan); katalog buzilgan bo'lsa mahalliy sarlavhalardan. */
+    private fun zipNames(b: ByteArray): Set<String> {
+        fun u2(i: Int) = (b[i].toInt() and 255) or ((b[i + 1].toInt() and 255) shl 8)
+        fun u4(i: Int) = u2(i).toLong() or (u2(i + 2).toLong() shl 16)
+        fun name(i: Int, n: Int) = String(b, i, n, Charsets.UTF_8).replace('\\', '/').trimStart('/').lowercase()
+        val out = LinkedHashSet<String>()
+        try {
+            var e = b.size - 22
+            val stop = maxOf(0, b.size - 66000)
+            while (e >= stop && !(b[e] == 0x50.toByte() && u4(e) == 0x06054b50L)) e--
+            if (e >= stop) {
+                var i = u4(e + 16).toInt()
+                while (i >= 0 && i + 46 <= b.size && u4(i) == 0x02014b50L) { val n = u2(i + 28); out += name(i + 46, n); i += 46 + n + u2(i + 30) + u2(i + 32) }
+            }
+        } catch (_: Exception) {}
+        if (out.isEmpty()) try {
+            java.util.zip.ZipInputStream(b.inputStream()).use { z -> while (true) { val e = z.nextEntry ?: break; out += e.name.replace('\\', '/').trimStart('/').lowercase() } }
+        } catch (_: Exception) {}
+        return out
     }
 
     /** Matn faylimi: boshqaruv belgilari kam. */

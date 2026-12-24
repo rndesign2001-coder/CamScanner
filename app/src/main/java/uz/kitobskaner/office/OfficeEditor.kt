@@ -122,7 +122,7 @@ object OfficeEditor {
             tmp.delete()
         }
         if (out.isEmpty()) throw IllegalArgumentException("not a zip")
-        return out
+        return Ooxml.normalize(out)
     }
 
     private fun parse(b: ByteArray): Document {
@@ -336,12 +336,22 @@ object OfficeEditor {
         val rs = pj["rs"] as? JsonArray ?: JsonArray(emptyList())
         var lastKey: String? = null
         var lastT: Element? = null
-        fun add(n: Node) { if (endRPr != null) p.insertBefore(n, endRPr) else p.appendChild(n) }
+        // havola ichidagi matn havolasi bilan qoladi
+        var link: Element? = null; var linkNew: Element? = null
+        fun add(n: Node, from: Element? = null) {
+            val host = (from?.parentNode as? Element)?.takeIf { fl.docx && it.tagName == "w:hyperlink" }
+            if (host != null) {
+                if (host !== link || linkNew == null) { link = host; linkNew = (host.cloneNode(false) as Element).also { p.appendChild(it) } }
+                linkNew!!.appendChild(n); return
+            }
+            link = null; linkNew = null
+            if (endRPr != null) p.insertBefore(n, endRPr) else p.appendChild(n)
+        }
         for (sj in rs) {
             val s = sj.jsonObject
             when {
                 s.has("o") -> {
-                    runById(pkg, fl, s.str("o"))?.let { add(it.cloneNode(true)) }
+                    runById(pkg, fl, s.str("o"))?.let { add(it.cloneNode(true), it) }
                     lastKey = null
                 }
                 s.has("img") -> {
@@ -390,8 +400,9 @@ object OfficeEditor {
                     if (key == lastKey && prevT != null) {
                         prevT.textContent = prevT.textContent + t
                     } else {
-                        val run = textRun(doc, fl, runById(pkg, fl, s.str("r")), s, t)
-                        add(run)
+                        val src = runById(pkg, fl, s.str("r"))
+                        val run = textRun(doc, fl, src, s, t)
+                        add(run, src)
                         lastT = run.child(if (fl.docx) "w:t" else "a:t")
                         lastKey = key
                     }
