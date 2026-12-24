@@ -9,9 +9,8 @@ Paket nomi: `uz.qulayofis`. Birinchi yuklashdan keyin uni **hech qachon o‘zgar
 
 ## 2. Maxfiylik siyosati manzili
 
-1. GitHub repozitoriysida **Settings → Pages** ni oching.
-2. **Deploy from a branch**, tarmoq `claude/cool-cannon-dvkin4`, papka `/docs` ni tanlab saqlang.
-3. Bir necha daqiqadan keyin manzil ishlaydi: https://rndesign2001-coder.github.io/CamScanner/privacy.html
+1. `docs/privacy.html` faylini o‘z hostingingizga joylang.
+2. Havolani brauzerda ochib tekshiring va Play Console → **App content → Privacy policy** ga kiriting.
 
 ## 3. Ilova yaratish
 

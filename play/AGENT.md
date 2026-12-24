@@ -14,7 +14,7 @@ Ularni egasi beradi:
 
 | Fayl | Nima uchun |
 |---|---|
-| `QulayOfis-play-1.1.2.aab` | Yuklanadigan imzolangan paket |
+| `QulayOfis-play-1.1.3.aab` | Yuklanadigan imzolangan paket |
 | `QulayOfis-dokon.zip` | `icon-512.png`, `feature-*.png`, `screenshots/` |
 
 `QulayOfis-MAXFIY-kalit.zip` bu ish uchun **kerak emas**. Egasidan uni ham, parolni ham so‘ramang.
@@ -53,10 +53,10 @@ Ularni egasi beradi:
 | Ko‘rsatkich | Qiymat |
 |---|---|
 | Paket nomi | `uz.qulayofis` |
-| Versiya | 1.1.2 (kod 102) |
+| Versiya | 1.1.3 (kod 103) |
 | Eng past Android | 7.0 (API 24) |
 | Maqsad Android | 16 (API 36) |
-| AAB SHA-256 | `26c3056874f02d850eedba59ffd9beb2fbb1faa2abf657f293636220c9e25584` |
+| AAB SHA-256 | `7c9f75f89c1f897d896e99b264f481eee3e930bcd03990a5ab8e5bb569541b45` |
 | Yuklash kaliti SHA-256 | `3B:AF:5D:79:E7:0C:95:6E:63:97:02:D3:2C:57:D1:BC:22:15:A8:1C:E0:AA:AA:37:EE:FA:D2:AE:DA:3A:FE:BC` |
 
 Play Console boshqa versiya yoki paketni ko‘rsatsa, to‘xtang va egasiga ayting.
@@ -79,9 +79,7 @@ Play Console boshqa versiya yoki paketni ko‘rsatsa, to‘xtang va egasiga ayti
 
 ## 2.2. Privacy policy
 
-Manzil: `https://rndesign2001-coder.github.io/CamScanner/privacy.html`
-
-**Hozir u ishlamaydi, chunki GitHub Pages hali yoqilmagan.** Egasi repozitoriyda **Settings → Pages → Deploy from a branch** ni ochib, `claude/cool-cannon-dvkin4` tarmog‘i va `/docs` papkasini tanlaydi. Havolani shaklga kiritishdan oldin brauzerda ochilishini tekshiring.
+Manzil: egasi `privacy.html` faylini o‘z hostingiga joylaydi. **Uning aniq havolasini egasidan so‘rang** va shaklga kiritishdan oldin brauzerda ochilishini tekshiring. Manzilni o‘zingizdan to‘qimang.
 
 ## 2.3. Content rating
 
