@@ -28,11 +28,11 @@ def make():
     c = BarChart(); c.add_data(Reference(s, min_col=2, min_row=1, max_row=5)); s.add_chart(c, "D2"); w.save("emu_files/b.xlsx")
     p = pptx.Presentation(); l = p.slides.add_slide(p.slide_layouts[0]); l.shapes.title.text = "Emuslayd"; p.save("emu_files/c.pptx")
     v = canvas.Canvas("emu_files/d.pdf")
-    for i in (1, 2): v.setFont("Helvetica", 24); v.drawString(80, 700, f"Emupdf text page {i}"); v.showPage()
+    for i in (1, 2): v.setFont("Helvetica", 24); v.drawString(80, 700, f"Emupdf text page {i}"); v.setFont("Helvetica", 12); [v.drawString(80, 660 - k * 18, f"Line {k}: this paragraph holds enough ordinary text for the converter.") for k in range(20)]; v.showPage()
     v.save()
     im = Image.new("RGB", (1200, 1600), "white"); g = ImageDraw.Draw(im); f = ImageFont.load_default(54)
     for i, x in enumerate(["The library opens every", "morning at nine and the", "children read many books", "about science and history.", "Teachers help them learn", "new words in the evening."]): g.text((110, 200 + i * 130), x, "black", font=f)
-    im.save("emu_files/e.jpg", quality=92)
+    im.save("emu_files/scan.pdf", resolution=150)
 
 
 def shot(n):
@@ -130,26 +130,35 @@ def s_open(name, word):
 
 
 def s_ocr():
-    sh(f"am start -W -a android.intent.action.SEND -t image/jpeg --eu android.intent.extra.STREAM {uri('e.jpg')} --grant-read-uri-permission -n {PKG}/uz.kitobskaner.MainActivity")
-    e = time.time() + 150
+    """Skanerlangan PDF: Tesseract (C++), WorkManager va loyiha saqlash birga ishlaydi."""
+    tool("^PDF → Text$"); pick("scan.pdf"); tap("^CONVERT$", 20, last=True); tap("^Recognize text$", 60); e = time.time() + 240
     while time.time() < e:
-        o = sh("dumpsys jobscheduler | grep -c " + PKG)
-        ns = nodes()
-        if find(r"1 / 1|recognized", ns) and not find("Recognizing", ns): break
+        ns = nodes(); x = [n["text"] for n in ns if n.get("text")]
+        if find(r"library|1 */ *1|ready|recognized", ns) and not find("Recognizing", ns): break
         time.sleep(4)
-    print("EMU ocr ekrani", [n["text"] for n in nodes() if n.get("text")][:30])
-    wait("library|science|1 / 1", 5)
+    print("EMU ocr ekrani", x[:30]); shot("06a_loyiha")
+    if not find("library|science"): im = [n for n in nodes() if n.get("clickable") == "true" and "Page" in n.get("content-desc", "") or n.get("text") == "1"]; im and click(im[0]); time.sleep(2); shot("06b_sahifa"); find("^Text$") and tap("^Text$")
+    wait("library|science", 60)
 
 
 def s_protect():
     tool("^Password-protect PDF$"); pick("d.pdf"); wait("Set password")
     ed = [n for n in nodes() if n.get("class") == "android.widget.EditText"]; click(ed[0]); sh("input text 12345"); sh("input keyevent 4"); time.sleep(1)
-    tap("^Set password$", last=True); wait("himoyalangan", 60)
+    tap("^Set password$", last=True); f = wait("himoyalangan", 60); click(f[0]); time.sleep(3); ed = [n for n in nodes() if n.get("class") == "android.widget.EditText"]
+    if ed: click(ed[0]); sh("input text 12345"); sh("input keyevent 66"); time.sleep(1); f = find("^OK$|^Open$|^Ok$"); f and click(f[-1])
+    time.sleep(3)
 
 
-def s_text():
-    tool("^PDF → Text$"); pick("d.pdf"); time.sleep(2); print("EMU", [n["text"] for n in nodes() if n.get("text")][:30])
-    tap("^Convert", 20, last=True); wait(r"\.txt|Emupdf", 60)
+def conv(t, ext):
+    def f(): tool(f"^PDF → {t}$"); pick("d.pdf"); time.sleep(2); tap("^CONVERT$", 20, last=True); wait(rf"\\.{ext}", 90)
+    return f
+
+
+def s_edit():
+    """Word: tahrirga kirish, yozish, saqlash."""
+    view("a.docx"); wait("Emuword matni"); tap("^Edit$"); time.sleep(3); tap("Emuword matni"); sh("input text QOSHILDI"); time.sleep(1); shot("11a_yozildi"); wait("QOSHILDI", 15)
+    tap("^Save$", 10); time.sleep(3); print("EMU saqlash", [n["text"] for n in nodes() if n.get("text")][:20])
+    f = find("Save as a new copy"); f and click(f[0]); time.sleep(4)
 
 
 def s_new():
@@ -163,7 +172,8 @@ sh("content call --uri content://media --method scan_volume --arg external_prima
 step("01_start", lambda: (fresh(), wait("^Tools$", 60)))
 step("02_word", s_open("a.docx", "Emuword matni")); step("03_excel", s_open("b.xlsx", "Emuexcel3"))
 step("04_ppt", s_open("c.pptx", "Emuslayd")); step("05_pdf", s_open("d.pdf", "1 / 2|d.pdf"))
-step("06_ocr", s_ocr); step("07_parol", s_protect); step("08_pdf_matn", s_text); step("09_yangi_excel", s_new)
+step("06_ocr", s_ocr); step("07_parol", s_protect); step("08_pdf_matn", conv("Text", "txt")); step("08b_pdf_word", conv("Word", "docx")); step("08c_pdf_excel", conv("Excel", "xlsx")); step("09_yangi_excel", s_new)
+step("11_word_tahrir", s_edit)
 step("10_vositalar", lambda: (fresh(), tap("^Tools$"), wait("Compress PDF|Scan")))
 log = adb("logcat", "-d")
 for l in [l for l in log.splitlines() if re.search(r"ClassNotFound|NoSuchMethod|NoSuchField|NoClassDef|UnsatisfiedLink|Serializer for class", l)][:30]: print("EMU LOG", l[:300])
