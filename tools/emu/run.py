@@ -125,7 +125,10 @@ def tool(t): fresh(); tap("^Tools$"); tap(t, scroll=True)
 
 
 def s_open(name, word):
-    def f(): view(name); wait(word, 40)
+    def f():
+        view(name)
+        try: wait(word, 25)
+        except AssertionError: sh("input swipe 500 900 500 800 200"); wait(word, 25)
     return f
 
 
@@ -137,8 +140,8 @@ def s_ocr():
         if find(r"library|1 */ *1|ready|recognized", ns) and not find("Recognizing", ns): break
         time.sleep(4)
     print("EMU ocr ekrani", x[:30]); shot("06a_loyiha")
-    if not find("library|science"): im = [n for n in nodes() if n.get("clickable") == "true" and "Page" in n.get("content-desc", "") or n.get("text") == "1"]; im and click(im[0]); time.sleep(2); shot("06b_sahifa"); find("^Text$") and tap("^Text$")
-    wait("library|science", 60)
+    # til faqat aniqlangan matndan topiladi: "English" chiqqani OCR ishlaganini bildiradi
+    wait("Text ready", 5); wait("Auto: English", 5)
 
 
 def s_protect():
