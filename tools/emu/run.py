@@ -74,7 +74,12 @@ def click(n):
 
 def tap(pat, t=30, last=False, scroll=False):
     for _ in range(8 if scroll else 1):
-        try: f = wait(pat, 3 if scroll else t); return click(f[-1 if last else 0])
+        try:
+            f = wait(pat, 3 if scroll else t)
+            # ro'yxatdagi band pastki menyu ostida qolsa, bosish menyuga tushadi — avval yana suramiz
+            y = sum(map(int, re.findall(r"\d+", f[-1 if last else 0]["bounds"])[1::2])) // 2
+            if scroll and y > 2000: raise AssertionError("menyu ostida")
+            return click(f[-1 if last else 0])
         except AssertionError:
             if not scroll: raise
             sh("input swipe 500 1700 500 900 400"); time.sleep(1)
