@@ -1,0 +1,170 @@
+"""Siqilgan (R8) Play paketini emulyatorda foydalanuvchi kabi ishlatib ko'radi: python3 tools/emu/run.py universal.apk"""
+import re, subprocess, sys, time, os, xml.etree.ElementTree as ET
+
+PKG = "uz.qulayofis"
+os.makedirs("shots", exist_ok=True); os.makedirs("emu_files", exist_ok=True)
+MIME = {"docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "pdf": "application/pdf", "jpg": "image/jpeg"}
+
+
+def adb(*a, t=90, b=False):
+    r = subprocess.run(["adb", *a], capture_output=True, timeout=t)
+    return r.stdout if b else (r.stdout + r.stderr).decode("utf8", "replace")
+
+
+def sh(c, t=90): return adb("shell", c, t=t)
+
+
+def make():
+    import docx, openpyxl, pptx
+    from openpyxl.chart import BarChart, Reference
+    from reportlab.pdfgen import canvas
+    from PIL import Image, ImageDraw, ImageFont
+    d = docx.Document(); d.add_heading("Emuword sarlavha", 0); d.add_paragraph("Emuword matni"); t = d.add_table(2, 2); t.cell(0, 0).text = "Katakword"; d.save("emu_files/a.docx")
+    w = openpyxl.Workbook(); s = w.active
+    for i in range(1, 6): s.append([f"Emuexcel{i}", i * 111])
+    c = BarChart(); c.add_data(Reference(s, min_col=2, min_row=1, max_row=5)); s.add_chart(c, "D2"); w.save("emu_files/b.xlsx")
+    p = pptx.Presentation(); l = p.slides.add_slide(p.slide_layouts[0]); l.shapes.title.text = "Emuslayd"; p.save("emu_files/c.pptx")
+    v = canvas.Canvas("emu_files/d.pdf")
+    for i in (1, 2): v.setFont("Helvetica", 24); v.drawString(80, 700, f"Emupdf text page {i}"); v.showPage()
+    v.save()
+    im = Image.new("RGB", (1200, 1600), "white"); g = ImageDraw.Draw(im); f = ImageFont.load_default(54)
+    for i, x in enumerate(["The library opens every", "morning at nine and the", "children read many books", "about science and history.", "Teachers help them learn", "new words in the evening."]): g.text((110, 200 + i * 130), x, "black", font=f)
+    im.save("emu_files/e.jpg", quality=92)
+
+
+def shot(n):
+    from PIL import Image
+    import io
+    try: Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", b=True))).convert("RGB").resize((432, 960)).save(f"shots/{n}.jpg", quality=70)
+    except Exception as e: print("shot", e)
+
+
+def nodes():
+    for _ in range(4):
+        sh("rm -f /sdcard/w.xml; uiautomator dump /sdcard/w.xml")
+        x = adb("exec-out", "cat", "/sdcard/w.xml")
+        i = x.find("<?xml")
+        if i >= 0:
+            try: return [n.attrib for n in ET.fromstring(x[i:]).iter("node")]
+            except ET.ParseError: pass
+        time.sleep(1)
+    return []
+
+
+def find(pat, ns=None):
+    r = re.compile(pat, re.I)
+    return [n for n in (ns if ns is not None else nodes()) if r.search(n.get("text", "")) or r.search(n.get("content-desc", ""))]
+
+
+def wait(pat, t=40):
+    e = time.time() + t
+    while time.time() < e:
+        f = find(pat)
+        if f: return f
+        time.sleep(1)
+    raise AssertionError(f"ko'rinmadi: {pat}; ekranda: {[n['text'] for n in nodes() if n.get('text')][:25]}")
+
+
+def click(n):
+    a, b, c, d = map(int, re.findall(r"\d+", n["bounds"])); sh(f"input tap {(a + c) // 2} {(b + d) // 2}"); time.sleep(1.2)
+
+
+def tap(pat, t=30, last=False, scroll=False):
+    for _ in range(8 if scroll else 1):
+        try: f = wait(pat, 3 if scroll else t); return click(f[-1 if last else 0])
+        except AssertionError:
+            if not scroll: raise
+            sh("input swipe 500 1700 500 900 400"); time.sleep(1)
+    raise AssertionError(f"topilmadi: {pat}")
+
+
+def uri(name):
+    for _ in range(10):
+        o = sh("content query --uri content://media/external/file --projection _id:_display_name")
+        m = re.search(r"_id=(\d+), _display_name=" + re.escape(name), o)
+        if m: return "content://media/external/file/" + m[1]
+        time.sleep(1)
+    raise AssertionError("media: " + name)
+
+
+def view(name): return sh(f"am start -W -a android.intent.action.VIEW -d {uri(name)} -t {MIME[name.split('.')[-1]]} --grant-read-uri-permission -n {PKG}/uz.kitobskaner.MainActivity")
+
+
+def crash():
+    o = adb("logcat", "-d", "-b", "crash")
+    return o if PKG in o else ""
+
+
+res = []
+
+
+def step(name, fn):
+    t = time.time(); err = ""
+    try: fn()
+    except Exception as e: err = f"{type(e).__name__}: {str(e)[:700]}"
+    shot(name); c = crash()
+    if c: err += "\nCRASH " + c[-2500:]; adb("logcat", "-b", "crash", "-c")
+    res.append((name, not err)); print(f"EMU {'OK  ' if not err else 'XATO'} {name} {time.time() - t:.0f}s {err}", flush=True)
+
+
+def fresh(): sh(f"am force-stop {PKG}"); sh(f"am start -W -n {PKG}/uz.kitobskaner.MainActivity"); time.sleep(2)
+
+
+def pick(name):
+    """Tizim fayl tanlagichida faylni topib bosadi."""
+    try: wait(re.escape(name), 6)
+    except AssertionError:
+        tap("Show roots", 10); tap("^Downloads$", 10, last=True)
+    tap(re.escape(name), 15)
+
+
+def tool(t): fresh(); tap("^Tools$"); tap(t, scroll=True)
+
+
+def s_open(name, word):
+    def f(): view(name); wait(word, 40)
+    return f
+
+
+def s_ocr():
+    sh(f"am start -W -a android.intent.action.SEND -t image/jpeg --eu android.intent.extra.STREAM {uri('e.jpg')} --grant-read-uri-permission -n {PKG}/uz.kitobskaner.MainActivity")
+    e = time.time() + 150
+    while time.time() < e:
+        o = sh("dumpsys jobscheduler | grep -c " + PKG)
+        ns = nodes()
+        if find(r"1 / 1|recognized", ns) and not find("Recognizing", ns): break
+        time.sleep(4)
+    print("EMU ocr ekrani", [n["text"] for n in nodes() if n.get("text")][:30])
+    wait("library|science|1 / 1", 5)
+
+
+def s_protect():
+    tool("^Password-protect PDF$"); pick("d.pdf"); wait("Set password")
+    ed = [n for n in nodes() if n.get("class") == "android.widget.EditText"]; click(ed[0]); sh("input text 12345"); sh("input keyevent 4"); time.sleep(1)
+    tap("^Set password$", last=True); wait("himoyalangan", 60)
+
+
+def s_text():
+    tool("^PDF → Text$"); pick("d.pdf"); time.sleep(2); print("EMU", [n["text"] for n in nodes() if n.get("text")][:30])
+    tap("^Convert", 20, last=True); wait(r"\.txt|Emupdf", 60)
+
+
+def s_new():
+    fresh(); tap("^Excel$|^Sheet$|^Spreadsheet$"); tap("^Create$", last=True); time.sleep(4); wait("^A$|^Home$|^Edit$|Save", 30)
+
+
+make(); print(adb("install", "-r", sys.argv[1], t=240)); sh("settings put secure immersive_mode_confirmations confirmed")
+for p in ("CAMERA", "POST_NOTIFICATIONS"): sh(f"pm grant {PKG} android.permission.{p}")
+for f in os.listdir("emu_files"): adb("push", "emu_files/" + f, "/sdcard/Download/" + f); sh(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/{f}")
+sh("content call --uri content://media --method scan_volume --arg external_primary"); adb("logcat", "-b", "all", "-c")
+step("01_start", lambda: (fresh(), wait("^Tools$", 60)))
+step("02_word", s_open("a.docx", "Emuword matni")); step("03_excel", s_open("b.xlsx", "Emuexcel3"))
+step("04_ppt", s_open("c.pptx", "Emuslayd")); step("05_pdf", s_open("d.pdf", "1 / 2|d.pdf"))
+step("06_ocr", s_ocr); step("07_parol", s_protect); step("08_pdf_matn", s_text); step("09_yangi_excel", s_new)
+step("10_vositalar", lambda: (fresh(), tap("^Tools$"), wait("Compress PDF|Scan")))
+log = adb("logcat", "-d")
+for l in [l for l in log.splitlines() if re.search(r"ClassNotFound|NoSuchMethod|NoSuchField|NoClassDef|UnsatisfiedLink|Serializer for class", l)][:30]: print("EMU LOG", l[:300])
+print("EMU yakun", sum(o for _, o in res), "/", len(res)); sys.exit(0 if all(o for _, o in res) else 1)

@@ -1,0 +1,50 @@
+name: Emulyator sinovi
+
+# Play paketining (R8 bilan siqilgan) o'zini haqiqiy Android emulyatorida sinaydi.
+on:
+  workflow_dispatch:
+
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Cache Tesseract models
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/assets/tessdata
+          key: tessdata-best-eng-rus-uzb-uzbcyrl-v1
+      - name: AAB va APK to'plami
+        run: |
+          chmod +x gradlew
+          PLAY_VERSION_CODE=199 ./gradlew --no-daemon bundlePlayRelease
+          curl -fsSL -o bundletool.jar https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar
+          java -jar bundletool.jar build-apks --mode=universal --bundle=app/build/outputs/bundle/playRelease/app-play-release.aab --output=u.apks --ks=keystore/release.jks --ks-pass=pass:kitobskaner2026 --ks-key-alias=kitobskaner --key-pass=pass:kitobskaner2026
+          unzip -o u.apks universal.apk
+          ls -l app/build/outputs/bundle/playRelease universal.apk
+          unzip -l app/build/outputs/bundle/playRelease/app-play-release.aab | grep -E "\.dex|proguard.map"
+          pip install --quiet python-docx openpyxl python-pptx reportlab pillow
+      - name: Emulyator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          script: python3 tools/emu/run.py universal.apk
+      - name: Suratlar (jurnalga)
+        if: always()
+        run: |
+          cd shots
+          for f in *.jpg; do echo "SHOT-BEGIN ${f%.jpg}"; base64 -w 4000 "$f"; echo "SHOT-END"; done
