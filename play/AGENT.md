@@ -14,7 +14,7 @@ Ularni egasi beradi:
 
 | Fayl | Nima uchun |
 |---|---|
-| `QulayOfis-play-1.1.3.aab` | Yuklanadigan imzolangan paket |
+| `QulayOfis-play-1.1.4.aab` | Yuklanadigan imzolangan paket |
 | `QulayOfis-dokon.zip` | `icon-512.png`, `feature-*.png`, `screenshots/` |
 
 `QulayOfis-MAXFIY-kalit.zip` bu ish uchun **kerak emas**. Egasidan uni ham, parolni ham so‘ramang.
@@ -53,10 +53,10 @@ Ularni egasi beradi:
 | Ko‘rsatkich | Qiymat |
 |---|---|
 | Paket nomi | `uz.qulayofis` |
-| Versiya | 1.1.3 (kod 103) |
+| Versiya | 1.1.4 (kod 104) |
 | Eng past Android | 7.0 (API 24) |
 | Maqsad Android | 16 (API 36) |
-| AAB SHA-256 | `7c9f75f89c1f897d896e99b264f481eee3e930bcd03990a5ab8e5bb569541b45` |
+| AAB SHA-256 | `c5d2ea2e05f5dcec468ab0606927b4604c30e5111b93f6a4c51de3cb4d6fe6ee` |
 | Yuklash kaliti SHA-256 | `3B:AF:5D:79:E7:0C:95:6E:63:97:02:D3:2C:57:D1:BC:22:15:A8:1C:E0:AA:AA:37:EE:FA:D2:AE:DA:3A:FE:BC` |
 
 Play Console boshqa versiya yoki paketni ko‘rsatsa, to‘xtang va egasiga ayting.
