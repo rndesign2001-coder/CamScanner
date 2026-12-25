@@ -150,7 +150,7 @@ def s_protect():
 
 
 def conv(t, ext):
-    def f(): tool(f"^PDF → {t}$"); pick("d.pdf"); time.sleep(2); tap("^CONVERT$", 20, last=True); wait(rf"\\.{ext}", 90)
+    def f(): tool(f"^PDF → {t}$"); pick("d.pdf"); time.sleep(2); tap("^CONVERT$", 20, last=True); wait(rf"\.{ext}", 90)
     return f
 
 
