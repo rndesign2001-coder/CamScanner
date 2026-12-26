@@ -181,7 +181,7 @@ fun ExportScreen(projectId: String, onBack: () -> Unit, onDone: (File) -> Unit) 
         var seen = false
         androidx.work.WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(OcrWorker.workName(projectId)).first { list ->
             if (list.any { !it.state.isFinished }) seen = true
-            seen && list.all { it.state.isFinished }
+            (seen || repo.get(projectId)?.pages?.all { it.ocrDone } != false) && list.all { it.state.isFinished }
         }
         val ready = repo.get(projectId)
         waiting = false
