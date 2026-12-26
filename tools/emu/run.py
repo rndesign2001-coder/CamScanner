@@ -166,9 +166,9 @@ def s_ocr():
 
 
 def pinch(d0, d1, cx=540, cy=1300, n=14):
-    """Haqiqiy ikki barmoqli ishora: yadro darajasidagi hodisalar (adb root kerak)."""
+    """Haqiqiy ikki barmoqli ishora: yadro darajasidagi hodisalar (su kerak)."""
     dev = None
-    for b in sh("getevent -lp").split("add device"):
+    for b in sh("su 0 getevent -lp").split("add device"):
         if "ABS_MT_SLOT" in b and "ABS_MT_POSITION_X" in b and "multi_touch_1" in b.replace(" ", "_") or (dev is None and "ABS_MT_SLOT" in b):
             dev = re.search(r"/dev/input/event\d+", b)[0]; mx = int(re.search(r"ABS_MT_POSITION_X.*?max (\d+)", b)[1]); my = int(re.search(r"ABS_MT_POSITION_Y.*?max (\d+)", b)[1])
             if "multi_touch_1" in b.replace(" ", "_"): break
@@ -185,7 +185,8 @@ def pinch(d0, d1, cx=540, cy=1300, n=14):
         ev(0, 0, 0)
     for f in (0, 1): ev(3, 47, f); ev(3, 57, 4294967295)
     ev(1, 330, 0); ev(0, 0, 0)
-    sh("; ".join(c)); time.sleep(2)
+    open("pinch.sh", "w").write("\n".join(c)); adb("push", "pinch.sh", "/data/local/tmp/pinch.sh")
+    print("EMU ishora", dev, mx, my, sh("su 0 sh /data/local/tmp/pinch.sh").strip()[:200]); time.sleep(2)
 
 
 def width(pat):
@@ -194,7 +195,6 @@ def width(pat):
 
 def s_zoom():
     """Chimdib uzoqlashtirish: Excel jadvali ham, Word ham 100% dan kichrayadi, keyin qaytadi."""
-    adb("root"); time.sleep(4); adb("wait-for-device")
     for name, word in (("b.xlsx", "Emuexcel3"), ("a.docx", "Emuword sarlavha")):
         view(name); time.sleep(3); w0 = width(word); pinch(900, 350); w1 = width(word); shot("13_" + name[-4:] + "_uzoq"); pinch(300, 900); w2 = width(word); shot("13_" + name[-4:] + "_yaqin")
         print("EMU masshtab", name, w0, w1, w2)
