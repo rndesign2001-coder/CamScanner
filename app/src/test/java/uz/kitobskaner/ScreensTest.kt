@@ -226,9 +226,8 @@ class ScreensTest {
         tap("Avto-kesish"); rule.waitUntil(30000) { repo.get(p.id)!!.pages.all { it.quad != null } }
         tap("Rangli skan"); rule.waitUntil(30000) { repo.get(p.id)!!.pages.all { it.filter == uz.kitobskaner.data.ImageFilter.ENHANCED } }
         tap("PDF saqlash"); waitText("Skan PDF"); Thread.sleep(2500); shot("52_export")
-        rule.onAllNodesWithText("Word").onFirst().performClick(); waitText("Bu format uchun matn olinadi", true); shot("53_export_word")
+        rule.onAllNodesWithText("DOC").onFirst().performClick(); waitText("Bu format uchun matn olinadi", true); shot("53_export_word")
         rule.onAllNodesWithText("PDF").onFirst().performClick(); waitText("Skan PDF")
-        rule.onAllNodesWithText("Hujjatlar", substring = true).let { }
         scenario.close()
         // faylning o'zi: 4 sahifa
         val r = kotlinx.coroutines.runBlocking { App.instance.exporter.export(repo.get(p.id)!!, uz.kitobskaner.pdf.ExportFormat.IMAGE_PDF, App.instance.settings.value) {} }
