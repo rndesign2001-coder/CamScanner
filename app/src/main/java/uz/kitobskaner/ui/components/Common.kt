@@ -106,7 +106,11 @@ fun formatSize(bytes: Long): String = when {
     else -> "%.1f MB".format(bytes / 1024f / 1024f)
 }
 
-fun toast(context: Context, text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+fun toast(context: Context, text: String) {
+    val main = android.os.Looper.getMainLooper()
+    if (android.os.Looper.myLooper() == main) Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    else android.os.Handler(main).post { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() }
+}
 
 fun fileUri(context: Context, file: File) = FileProvider.getUriForFile(context, context.packageName + ".files", file)
 

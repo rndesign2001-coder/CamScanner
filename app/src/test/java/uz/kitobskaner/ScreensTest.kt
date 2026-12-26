@@ -241,7 +241,9 @@ class ScreensTest {
         val p = kotlinx.coroutines.runBlocking { repo.createProject(listOf(android.net.Uri.fromFile(photo(1)), android.net.Uri.fromFile(photo(2))), false, "Tahrir") }!!
         scenario = ActivityScenario.launch(MainActivity::class.java)
         tap(p.title); waitText("PDF saqlash"); Thread.sleep(800)
-        rule.onAllNodesWithText("1").onFirst().performClick(); Thread.sleep(1500); shot("54_page")
+        rule.onNodeWithContentDescription("Sahifa 1").performClick(); waitText("Matn"); Thread.sleep(1500); shot("54_page")
+        tap("Matn"); waitText("Bu sahifadan hali matn olinmagan."); shot("55_page_notext")
+        rule.onNodeWithContentDescription("Sahifani tahrirlash").performClick(); waitText("Filtrni hamma sahifaga"); Thread.sleep(1500); shot("56_page_edit")
         scenario.close()
         // burish retseptda: asl surat o'zgarmaydi, ko'rinish yonboshlaydi va qayta tiklanadi
         val a = repo.render(p.id, p.pages[0], 900)!!

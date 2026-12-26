@@ -567,7 +567,7 @@ private fun PageThumb(
         ) {
             AsyncImage(
                 model = uz.kitobskaner.ui.components.revisionImage(repo.thumbFile(projectId, page.id), page.revision),
-                contentDescription = null,
+                contentDescription = stringResource(R.string.page_n, index + 1),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )

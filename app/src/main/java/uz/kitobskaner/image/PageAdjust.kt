@@ -71,7 +71,13 @@ object PageAdjust {
         val q = DocDetect.find(DocDetect.fromArgb(px, w, h))?.quad ?: return null
         // deyarli butun kadr — kesishning ma'nosi yo'q
         val full = FULL
-        return if ((0 until 8).all { kotlin.math.abs(q[it] - full[it]) < .012f }) null else q
+        return if ((0 until 8).all { kotlin.math.abs(q[it] - full[it]) < .012f }) null else inset(q)
+    }
+
+    /** Stol chetidan ingichka qora chiziq qolmasligi uchun burchaklar varaq ichiga ozgina suriladi (kadr chetidagilari emas). */
+    private fun inset(q: FloatArray): FloatArray {
+        val cx = (q[0] + q[2] + q[4] + q[6]) / 4; val cy = (q[1] + q[3] + q[5] + q[7]) / 4
+        return FloatArray(8) { i -> if (q[i] < .003f || q[i] > .997f) q[i] else q[i] + ((if (i % 2 == 0) cx else cy) - q[i]) * .01f }
     }
 
     /** Rasm soat mili bo'yicha [deg] ga burilganda burchaklar ham buriladi (tartib: yana chap-yuqoridan). */
