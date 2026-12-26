@@ -377,6 +377,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
             if (p != null) openProject.value = p.id
+            else uz.kitobskaner.ui.components.toast(this@MainActivity, getString(if (isPdf) R.string.err_pdf else R.string.err_images))
         }
     }
 }

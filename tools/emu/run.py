@@ -56,7 +56,13 @@ def nodes():
         x = adb("exec-out", "cat", "/sdcard/w.xml")
         i = x.find("<?xml")
         if i >= 0:
-            try: return [n.attrib for n in ET.fromstring(x[i:]).iter("node")]
+            try:
+                ns = [n.attrib for n in ET.fromstring(x[i:]).iter("node")]
+                # emulyatorning o'z dasturi (Launcher, System UI) qotsa — "Wait"; bizning ilova qotsa oyna qoladi va sinov yiqiladi
+                if any("responding" in n.get("text", "") and "QulayOfis" not in n["text"] for n in ns):
+                    w = [n for n in ns if n.get("text") == "Wait"]
+                    if w: click(w[0]); continue
+                return ns
             except ET.ParseError: pass
         time.sleep(1)
     return []
@@ -160,7 +166,7 @@ def s_ocr():
 def s_photo():
     """Oddiy skan: surat ulashiladi → kesiladi, tik qilinadi → oq-qora → skan PDF (matn olishsiz)."""
     sh(f"am force-stop {PKG}")
-    sh(f"am start -W -a android.intent.action.SEND -t image/jpeg --eu android.intent.extra.STREAM {uri('foto.jpg')} --grant-read-uri-permission -n {PKG}/uz.kitobskaner.MainActivity")
+    sh(f"am start -W -a android.intent.action.SEND -d {uri('foto.jpg')} -t image/jpeg --eu android.intent.extra.STREAM {uri('foto.jpg')} --grant-read-uri-permission -n {PKG}/uz.kitobskaner.MainActivity")
     wait("Look — all pages", 60); time.sleep(8); shot("12a_skan")
     if find("Recognizing"): raise AssertionError("matn olish o'zi boshlandi")
     tap("^Black & white$"); time.sleep(3); shot("12b_oqqora")
