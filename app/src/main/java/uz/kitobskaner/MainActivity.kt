@@ -373,7 +373,7 @@ class MainActivity : ComponentActivity() {
                 app.repository.createProject(
                     uris,
                     splitSpreads = app.settings.value.scanMode == ScanMode.SPREAD,
-                    titlePrefix = getString(R.string.default_book_title),
+                    titlePrefix = getString(R.string.default_scan_title),
                 )
             }
             if (p != null) openProject.value = p.id

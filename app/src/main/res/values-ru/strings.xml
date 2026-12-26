@@ -32,7 +32,7 @@
     <string name="convert_note">Текстовые PDF конвертируются напрямую. Для сканированных PDF сначала распознаётся текст (OCR).</string>
     <string name="convert_title">Конвертация</string>
     <string name="copy_text">Копировать текст</string>
-    <string name="default_book_title">Скан</string>
+    <string name="default_book_title">Книга</string>
     <string name="default_language">Язык OCR по умолчанию</string>
     <string name="delete">Удалить</string>
     <string name="delete_book">Удалить книгу</string>

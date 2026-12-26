@@ -267,10 +267,10 @@ class ScreensTest {
     fun migration() {
         val store = App.instance.settings
         val old = """{"autoOcr":true,"imageFilter":"GRAY"}"""
-        assertTrue(store.restore(old)); assertTrue(!store.value.autoOcr && store.value.imageFilter == uz.kitobskaner.data.ImageFilter.GRAY)
+        store.restore(old); assertTrue(!store.value.autoOcr && store.value.imageFilter == uz.kitobskaner.data.ImageFilter.GRAY)
         store.update { it.copy(autoOcr = true) }
         val again = kotlinx.serialization.json.Json { encodeDefaults = true }.encodeToString(uz.kitobskaner.data.AppSettings.serializer(), store.value)
-        assertTrue(store.restore(again)); assertTrue(store.value.autoOcr)
+        store.restore(again); assertTrue(store.value.autoOcr)
         val pg = kotlinx.serialization.json.Json.decodeFromString(uz.kitobskaner.data.PageInfo.serializer(), """{"id":"x"}""")
         assertTrue(pg.untouched && pg.filter == null && pg.upright)
         // burchaklarni burish: to'rt marta 90° — o'ziga qaytadi

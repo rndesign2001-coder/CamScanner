@@ -32,7 +32,7 @@
     <string name="convert_note">Text PDFs convert directly. Scanned PDFs are recognized first (OCR).</string>
     <string name="convert_title">Convert</string>
     <string name="copy_text">Copy text</string>
-    <string name="default_book_title">Scan</string>
+    <string name="default_book_title">Book</string>
     <string name="default_language">Default OCR language</string>
     <string name="delete">Delete</string>
     <string name="delete_book">Delete book</string>

@@ -33,7 +33,7 @@
     <string name="convert_note">Matnli PDF\'lar to\'g\'ridan-to\'g\'ri o\'tkaziladi. Skanerlangan PDF uchun avval matn aniqlanadi (OCR).</string>
     <string name="convert_title">Konvertatsiya</string>
     <string name="copy_text">Matnni nusxalash</string>
-    <string name="default_book_title">Skan</string>
+    <string name="default_book_title">Kitob</string>
     <string name="default_language">Standart OCR tili</string>
     <string name="delete">O\'chirish</string>
     <string name="delete_book">Kitobni o\'chirish</string>
