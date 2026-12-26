@@ -3,6 +3,10 @@ name: Emulyator sinovi
 # Play paketining (R8 bilan siqilgan) o'zini haqiqiy Android emulyatorida sinaydi.
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: Faqat shu bosqichlar (regex, bo'sh — hammasi)
+        default: ''
 
 jobs:
   emulator:
@@ -35,6 +39,8 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ONLY: ${{ inputs.only }}
         with:
           api-level: 34
           target: google_apis

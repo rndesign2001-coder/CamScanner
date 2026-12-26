@@ -123,6 +123,7 @@ res = []
 
 
 def step(name, fn):
+    if os.environ.get("ONLY") and not re.search(os.environ["ONLY"], name): return
     t = time.time(); err = ""
     try: fn()
     except Exception as e: err = f"{type(e).__name__}: {str(e)[:700]}"
@@ -169,9 +170,11 @@ def pinch(d0, d1, cx=540, cy=1300, n=14):
     """Haqiqiy ikki barmoqli ishora: yadro darajasidagi hodisalar (su kerak)."""
     dev = None
     for b in sh("su 0 getevent -lp").split("add device"):
-        if "ABS_MT_SLOT" in b and "ABS_MT_POSITION_X" in b and "multi_touch_1" in b.replace(" ", "_") or (dev is None and "ABS_MT_SLOT" in b):
-            dev = re.search(r"/dev/input/event\d+", b)[0]; mx = int(re.search(r"ABS_MT_POSITION_X.*?max (\d+)", b)[1]); my = int(re.search(r"ABS_MT_POSITION_Y.*?max (\d+)", b)[1])
-            if "multi_touch_1" in b.replace(" ", "_"): break
+        if "ABS_MT_SLOT" not in b: continue
+        name = re.search(r'name:\s+"(.*?)"', b)[1]
+        # har bir ekranning o'z sensori bor: asosiysi — "..._1" ("_10", "_11" emas)
+        if dev is None or name.endswith("_1"):
+            dev = re.search(r"/dev/input/event\d+", b)[0]; mx = int(re.search(r"ABS_MT_POSITION_X.*?max (\d+)", b)[1]); my = int(re.search(r"ABS_MT_POSITION_Y.*?max (\d+)", b)[1]); nm = name
     X = lambda v: int(v / 1080 * mx); Y = lambda v: int(v / 2400 * my); c = []
     def ev(t, k, v): c.append(f"sendevent {dev} {t} {k} {v}")
     for i in range(n + 1):
@@ -186,7 +189,7 @@ def pinch(d0, d1, cx=540, cy=1300, n=14):
     for f in (0, 1): ev(3, 47, f); ev(3, 57, 4294967295)
     ev(1, 330, 0); ev(0, 0, 0)
     open("pinch.sh", "w").write("\n".join(c)); adb("push", "pinch.sh", "/data/local/tmp/pinch.sh")
-    print("EMU ishora", dev, mx, my, sh("su 0 sh /data/local/tmp/pinch.sh").strip()[:200]); time.sleep(2)
+    print("EMU ishora", nm, dev, mx, my, sh("su 0 sh /data/local/tmp/pinch.sh").strip()[:200]); time.sleep(2)
 
 
 def width(pat):
