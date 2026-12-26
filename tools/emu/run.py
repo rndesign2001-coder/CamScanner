@@ -198,7 +198,7 @@ def width(pat):
 
 def s_zoom():
     """Chimdib uzoqlashtirish: Excel jadvali ham, Word ham 100% dan kichrayadi, keyin qaytadi."""
-    for name, word in (("b.xlsx", "Emuexcel3"), ("a.docx", "Emuword sarlavha")):
+    for name, word in (("b.xlsx", "^20$"), ("a.docx", "Emuword sarlavha")):
         view(name); time.sleep(3); w0 = width(word); pinch(900, 350); w1 = width(word); shot("13_" + name[-4:] + "_uzoq"); pinch(300, 900); w2 = width(word); shot("13_" + name[-4:] + "_yaqin")
         print("EMU masshtab", name, w0, w1, w2)
         if not (w1 < w0 * .75 and w2 > w1 * 1.4): raise AssertionError(f"{name}: {w0} {w1} {w2}")
