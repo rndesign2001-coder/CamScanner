@@ -40,7 +40,6 @@ import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.SaveAs
 import androidx.compose.material.icons.rounded.TableChart
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -62,6 +61,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,6 +81,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import uz.kitobskaner.App
 import uz.kitobskaner.R
@@ -112,7 +113,7 @@ fun ExportScreen(projectId: String, onBack: () -> Unit, onDone: (File) -> Unit) 
     val scope = rememberCoroutineScope()
 
     var kind by rememberSaveable { mutableStateOf(Kind.PDF) }
-    var pdfKind by rememberSaveable { mutableStateOf(PdfKind.BOOK) }
+    var pdfKind by rememberSaveable { mutableStateOf(PdfKind.SCAN) }
     var dest by rememberSaveable { mutableStateOf(Dest.APP) }
     var showBook by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -142,7 +143,9 @@ fun ExportScreen(projectId: String, onBack: () -> Unit, onDone: (File) -> Unit) 
         Kind.XLS -> ExportFormat.XLSX
         Kind.TXT -> ExportFormat.TXT
     }
-    val canExport = total > 0 && (!format.needsOcr || done > 0)
+    val canExport = total > 0
+    // matnli format tanlanib, matn hali olinmagan bo'lsa: "Saqlash" avval matnni oladi, keyin faylni o'zi yaratadi
+    var waiting by rememberSaveable { mutableStateOf(false) }
     val imageBased = format == ExportFormat.SEARCHABLE_PDF || format == ExportFormat.IMAGE_PDF || format == ExportFormat.JPG
     val errPrefix = stringResource(R.string.error)
 
@@ -152,7 +155,7 @@ fun ExportScreen(projectId: String, onBack: () -> Unit, onDone: (File) -> Unit) 
         progress = 0f
         scope.launch {
             try {
-                val res = app.exporter.export(p, format, app.settings.value) { f -> progress = f }
+                val res = app.exporter.export(repo.get(projectId) ?: p, format, app.settings.value) { f -> progress = f }
                 when (dest) {
                     Dest.APP -> onDone(res.file)
                     Dest.DOWNLOADS -> {
@@ -171,6 +174,26 @@ fun ExportScreen(projectId: String, onBack: () -> Unit, onDone: (File) -> Unit) 
         }
     }
 
+    LaunchedEffect(waiting, format) {
+        if (!waiting) return@LaunchedEffect
+        if (!format.needsOcr) { waiting = false; return@LaunchedEffect }
+        OcrWorker.start(context, projectId)
+        var seen = false
+        androidx.work.WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(OcrWorker.workName(projectId)).first { list ->
+            if (list.any { !it.state.isFinished }) seen = true
+            seen && list.all { it.state.isFinished }
+        }
+        val ready = repo.get(projectId)
+        waiting = false
+        if (ready != null && ready.ocrDoneCount > 0) doExport() else toast(context, errPrefix)
+    }
+    fun save() { if (format.needsOcr && done < total) waiting = true else doExport() }
+    fun setFilter(f: ImageFilter) {
+        if (busy) return
+        busy = true
+        scope.launch { try { repo.setFilter(projectId, p.pages.map { it.id }, f) { d, t -> progress = d.toFloat() / t } } finally { busy = false; progress = null } }
+    }
+
     val pager = rememberPagerState { p.pages.size }
 
     Scaffold(
@@ -183,20 +206,22 @@ fun ExportScreen(projectId: String, onBack: () -> Unit, onDone: (File) -> Unit) 
             )
         },
         bottomBar = {
+            // shaffof emas: ro'yxat tugma ostidan ko'rinib qolmasin
             Box(
                 Modifier
                     .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest)
                     .navigationBarsPadding()
-                    .padding(16.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
                 Button(
-                    onClick = { doExport() },
-                    enabled = canExport && !busy,
+                    onClick = { save() },
+                    enabled = canExport && !busy && !waiting,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(58.dp)
                         .clip(RoundedCornerShape(18.dp))
-                        .background(if (canExport) brandGradient else androidx.compose.ui.graphics.SolidColor(Color.Gray)),
+                        .background(if (canExport && !waiting) brandGradient else androidx.compose.ui.graphics.SolidColor(Color.Gray)),
                     colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color.White),
                     shape = RoundedCornerShape(18.dp),
                 ) {
@@ -228,7 +253,7 @@ fun ExportScreen(projectId: String, onBack: () -> Unit, onDone: (File) -> Unit) 
                     val page = p.pages[i]
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         AsyncImage(
-                            model = repo.thumbFile(projectId, page.id),
+                            model = uz.kitobskaner.ui.components.revisionImage(repo.thumbFile(projectId, page.id), page.revision),
                             contentDescription = null,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
@@ -237,33 +262,6 @@ fun ExportScreen(projectId: String, onBack: () -> Unit, onDone: (File) -> Unit) 
                                 .shadow(10.dp, RoundedCornerShape(10.dp))
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(Color.White),
-                        )
-                    }
-                }
-            }
-            if (format.needsOcr && done < total) item {
-                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {
-                    Column(Modifier.padding(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.WarningAmber, null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                stringResource(R.string.ocr_progress, done, total),
-                                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = { OcrWorker.start(context, projectId) }) { Text(stringResource(R.string.continue_)) }
-                        }
-                        LinearProgressIndicator(
-                            progress = { if (total == 0) 0f else done.toFloat() / total },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 6.dp)
-                                .clip(CircleShape)
-                        )
-                        Text(
-                            stringResource(R.string.ocr_only_done), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.padding(top = 6.dp)
                         )
                     }
                 }
@@ -280,11 +278,26 @@ fun ExportScreen(projectId: String, onBack: () -> Unit, onDone: (File) -> Unit) 
             }
             if (kind == Kind.PDF) item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PdfKindRow(stringResource(R.string.pdf_book), stringResource(R.string.pdf_book_sub), pdfKind == PdfKind.BOOK, true) { pdfKind = PdfKind.BOOK }
+                    PdfKindRow(stringResource(R.string.pdf_scan), stringResource(R.string.pdf_scan_sub), pdfKind == PdfKind.SCAN, true) { pdfKind = PdfKind.SCAN }
                     PdfKindRow(stringResource(R.string.pdf_searchable), stringResource(R.string.pdf_searchable_sub), pdfKind == PdfKind.SEARCHABLE, false) { pdfKind = PdfKind.SEARCHABLE }
-                    PdfKindRow(stringResource(R.string.pdf_scan), stringResource(R.string.pdf_scan_sub), pdfKind == PdfKind.SCAN, false) { pdfKind = PdfKind.SCAN }
+                    PdfKindRow(stringResource(R.string.pdf_book), stringResource(R.string.pdf_book_sub), pdfKind == PdfKind.BOOK, false) { pdfKind = PdfKind.BOOK }
                 }
-            } else item {
+            }
+            if (format.needsOcr && done < total) item {
+                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            stringResource(if (waiting) R.string.waiting_text else R.string.needs_text, done, total),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                        if (waiting) {
+                            LinearProgressIndicator(progress = { done.toFloat() / total }, modifier = Modifier.fillMaxWidth().clip(CircleShape))
+                            TextButton(onClick = { waiting = false; OcrWorker.cancel(context, projectId) }) { Text(stringResource(R.string.stop)) }
+                        }
+                    }
+                }
+            }
+            if (kind != Kind.PDF) item {
                 Text(
                     stringResource(
                         when (kind) {
@@ -298,6 +311,14 @@ fun ExportScreen(projectId: String, onBack: () -> Unit, onDone: (File) -> Unit) 
                 )
             }
 
+            if (imageBased && total > 0) {
+                item { Label(stringResource(R.string.look_all)) }
+                item {
+                    uz.kitobskaner.ui.components.LookPicker(
+                        projectId, p.pages[pager.currentPage.coerceIn(0, total - 1)], p.pages.map { repo.filterOf(it) }.distinct().singleOrNull(), !busy,
+                    ) { setFilter(it) }
+                }
+            }
             item { Label(stringResource(R.string.save_to)) }
             item {
                 Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
@@ -320,19 +341,6 @@ fun ExportScreen(projectId: String, onBack: () -> Unit, onDone: (File) -> Unit) 
                                 onClick = { store.update { it.copy(imageQuality = q) } },
                                 shape = SegmentedButtonDefaults.itemShape(i, qs.size),
                             ) { Text(stringResource(label)) }
-                        }
-                    }
-                }
-                item { Label(stringResource(R.string.image_filter)) }
-                item {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val fs = listOf(
-                            ImageFilter.ORIGINAL to R.string.f_original, ImageFilter.ENHANCED to R.string.f_enhanced,
-                            ImageFilter.GRAY to R.string.f_gray, ImageFilter.BW to R.string.f_bw,
-                        )
-                        fs.forEach { (f, label) ->
-                            FilterChip(selected = settings.imageFilter == f, onClick = { store.update { it.copy(imageFilter = f) } },
-                                label = { Text(stringResource(label)) })
                         }
                     }
                 }

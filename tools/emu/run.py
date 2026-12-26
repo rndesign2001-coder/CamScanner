@@ -33,6 +33,14 @@ def make():
     im = Image.new("RGB", (1200, 1600), "white"); g = ImageDraw.Draw(im); f = ImageFont.load_default(54)
     for i, x in enumerate(["The library opens every", "morning at nine and the", "children read many books", "about science and history.", "Teachers help them learn", "new words in the evening."]): g.text((110, 200 + i * 130), x, "black", font=f)
     im.save("emu_files/scan.pdf", resolution=150)
+    # telefon surati: stolda qiya yotgan varaq, teskari olingan, bir tomoni soyada
+    ph = Image.new("RGB", (2400, 3200), (92, 70, 52)); W, H = im.size; q = [(330, 380), (2090, 460), (2010, 2850), (260, 2760)]
+    import numpy as np
+    A = []; B = []
+    for (x, y), (u, v2) in zip(q, [(0, 0), (W, 0), (W, H), (0, H)]): A += [[x, y, 1, 0, 0, 0, -u * x, -u * y], [0, 0, 0, x, y, 1, -v2 * x, -v2 * y]]; B += [u, v2]
+    co = np.linalg.solve(np.array(A, float), np.array(B, float)); m = Image.new("L", im.size, 255).transform(ph.size, Image.PERSPECTIVE, co, Image.BICUBIC)
+    ph.paste(im.transform(ph.size, Image.PERSPECTIVE, co, Image.BICUBIC), (0, 0), m)
+    sh_ = np.linspace(1, .5, 2400)[None, :, None]; Image.fromarray((np.asarray(ph) * sh_).astype("uint8")).rotate(180).save("emu_files/foto.jpg", quality=92)
 
 
 def shot(n):
@@ -149,6 +157,17 @@ def s_ocr():
     wait("Text ready", 5); wait("Auto: English", 5)
 
 
+def s_photo():
+    """Oddiy skan: surat ulashiladi → kesiladi, tik qilinadi → oq-qora → skan PDF (matn olishsiz)."""
+    sh(f"am force-stop {PKG}")
+    sh(f"am start -W -a android.intent.action.SEND -t image/jpeg --eu android.intent.extra.STREAM {uri('foto.jpg')} --grant-read-uri-permission -n {PKG}/uz.kitobskaner.MainActivity")
+    wait("Look — all pages", 60); time.sleep(8); shot("12a_skan")
+    if find("Recognizing"): raise AssertionError("matn olish o'zi boshlandi")
+    tap("^Black & white$"); time.sleep(3); shot("12b_oqqora")
+    tap("^Save PDF$"); wait("^Scan PDF$"); time.sleep(3); shot("12c_eksport"); tap("^Save$|Save PDF|Export", 10, last=True); time.sleep(5); shot("12d_saqlandi")
+    wait(r"\.pdf|saved|Share|Open", 30)
+
+
 def s_protect():
     tool("^Password-protect PDF$"); pick("d.pdf"); wait("Set password")
     ed = [n for n in nodes() if n.get("class") == "android.widget.EditText"]; click(ed[0]); sh("input text 12345"); sh("input keyevent 4"); time.sleep(1)
@@ -181,7 +200,7 @@ step("01_start", lambda: (fresh(), wait("^Tools$", 60)))
 step("02_word", s_open("a.docx", "Emuword matni")); step("03_excel", s_open("b.xlsx", "Emuexcel3"))
 step("04_ppt", s_open("c.pptx", "Emuslayd")); step("05_pdf", s_open("d.pdf", "1 / 2|d.pdf"))
 step("06_ocr", s_ocr); step("07_parol", s_protect); step("08_pdf_matn", conv("Text", "txt")); step("08b_pdf_word", conv("Word", "docx")); step("08c_pdf_excel", conv("Excel", "xlsx")); step("09_yangi_excel", s_new)
-step("11_word_tahrir", s_edit)
+step("11_word_tahrir", s_edit); step("12_oddiy_skan", s_photo)
 step("10_vositalar", lambda: (fresh(), tap("^Tools$"), wait("Compress PDF|Scan")))
 log = adb("logcat", "-d")
 for l in [l for l in log.splitlines() if re.search(r"ClassNotFound|NoSuchMethod|NoSuchField|NoClassDef|UnsatisfiedLink|Serializer for class", l)][:30]: print("EMU LOG", l[:300])

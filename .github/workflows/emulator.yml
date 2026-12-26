@@ -29,7 +29,7 @@ jobs:
           unzip -o u.apks universal.apk
           ls -l app/build/outputs/bundle/playRelease universal.apk
           unzip -l app/build/outputs/bundle/playRelease/app-play-release.aab | grep -E "\.dex|proguard.map"
-          pip install --quiet python-docx openpyxl python-pptx reportlab pillow
+          pip install --quiet python-docx openpyxl python-pptx reportlab pillow numpy
       - name: Emulyator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

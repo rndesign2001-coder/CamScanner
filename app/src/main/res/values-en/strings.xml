@@ -32,7 +32,7 @@
     <string name="convert_note">Text PDFs convert directly. Scanned PDFs are recognized first (OCR).</string>
     <string name="convert_title">Convert</string>
     <string name="copy_text">Copy text</string>
-    <string name="default_book_title">Book</string>
+    <string name="default_book_title">Scan</string>
     <string name="default_language">Default OCR language</string>
     <string name="delete">Delete</string>
     <string name="delete_book">Delete book</string>
@@ -53,8 +53,8 @@
     <string name="export_as">Export as</string>
     <string name="export_btn">PDF / Export</string>
     <string name="export_title">Export</string>
-    <string name="f_bw">B&amp;W</string>
-    <string name="f_enhanced">Enhanced</string>
+    <string name="f_bw">Black &amp; white</string>
+    <string name="f_enhanced">Color scan</string>
     <string name="f_gray">Grayscale</string>
     <string name="f_original">Original</string>
     <string name="file_name">File name</string>
@@ -75,7 +75,7 @@
     <string name="from">From</string>
     <string name="hero_subtitle">Scan, extract text, open and edit Word/Excel/PDF, add signatures and stamps — offline.</string>
     <string name="hero_title">Documents, books,\nsignatures — in one place</string>
-    <string name="image_filter">Image filter</string>
+    <string name="image_filter">Look of new scans</string>
     <string name="image_quality">Image quality</string>
     <string name="jpg_resolution">JPG resolution</string>
     <string name="lang_auto">Auto</string>
@@ -109,7 +109,7 @@
     <string name="no_text_found">No text found</string>
     <string name="no_text_on_page">No text found on this page.</string>
     <string name="not_recognized">Text not recognized</string>
-    <string name="not_recognized_yet">Text isn\'t recognized yet.\nTap \"Recognize\" on the book screen.</string>
+    <string name="not_recognized_yet">Text has not been recognized on this page yet.</string>
     <string name="ocr_notif">%1$d / %2$d pages</string>
     <string name="ocr_only_done">Only recognized pages are included in text formats.</string>
     <string name="ocr_progress">Text recognized on %1$d of %2$d pages</string>
@@ -134,10 +134,10 @@
     <string name="pal_ocean">Ocean</string>
     <string name="pal_rose">Rose</string>
     <string name="pal_sunset">Sunset</string>
-    <string name="pdf_book">Book PDF</string>
+    <string name="pdf_book">Book PDF (with text)</string>
     <string name="pdf_book_sub">Text is re-typeset: beautiful font, bold, headings, contents. Copyable.</string>
-    <string name="pdf_scan">Plain scan PDF</string>
-    <string name="pdf_scan_sub">Cleaned page images only</string>
+    <string name="pdf_scan">Scan PDF</string>
+    <string name="pdf_scan_sub">Pages as images — fast and exact. No text recognition needed.</string>
     <string name="pdf_searchable">Searchable scan PDF</string>
     <string name="pdf_searchable_sub">Original look + invisible text layer: search and copy work</string>
     <string name="preparing">Preparing…</string>
@@ -739,7 +739,7 @@
     <string name="set_autocrop">Auto crop</string>
     <string name="set_autocrop_sub">Finds the sheet edges and removes the rest</string>
     <string name="set_autoocr">Recognise text right away</string>
-    <string name="set_autoocr_sub">When off, only when you ask</string>
+    <string name="set_autoocr_sub">Text recognition starts by itself after a scan. When off — only on request</string>
     <string name="set_shutter">Shutter sound</string>
     <string name="set_shutter_sub">When scanning in the app</string>
     <string name="set_quality">Image quality</string>
@@ -793,4 +793,23 @@
     <string name="set_licenses">Open source libraries</string>
     <string name="set_licenses_sub">Software and fonts used in the app</string>
     <string name="pick_folder">Choose folder</string>
+    <string name="look_all">Look — all pages</string>
+    <string name="look_sel">Look — %1$d selected</string>
+    <string name="act_crop">Auto crop</string>
+    <string name="act_uncrop">No crop</string>
+    <string name="act_rotate">Rotate</string>
+    <string name="act_text">Get text</string>
+    <string name="act_applying">Applying…</string>
+    <string name="crop_done">%1$d of %2$d pages cropped</string>
+    <string name="crop_none">No page edges found. Open the page and set the corners by hand.</string>
+    <string name="select_hint">Long-press a page to select several</string>
+    <string name="pdf_save_btn">Save PDF</string>
+    <string name="needs_text">This format needs text: %1$d of %2$d pages ready. Tap Save — the rest is recognized and the file is created automatically.</string>
+    <string name="waiting_text">Recognizing text: %1$d of %2$d</string>
+    <string name="filter_all">Filter to all pages</string>
+    <string name="doc_found">Document found — take the photo</string>
+    <string name="set_autorotate">Fix upside-down pages</string>
+    <string name="set_autorotate_sub">New scans are turned upright by their text</string>
+    <string name="crop_drag_hint">Drag the corners to the page edges</string>
+    <string name="adding_pages">Preparing pages</string>
 </resources>

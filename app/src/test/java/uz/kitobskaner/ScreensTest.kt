@@ -183,6 +183,103 @@ class ScreensTest {
         assertNull(PageAdjust.document(img(Color.DKGRAY) { c, p -> p.color = Color.WHITE; c.drawCircle(200f, 200f, 150f, p); c.drawCircle(700f, 900f, 190f, p); c.drawCircle(650f, 250f, 120f, p) }))
     }
 
+    /** Stol ustidagi qiya varaq surati: soya, matn va ko'k muhr bilan. */
+    private fun photo(k: Int, w: Int = 1200, h: Int = 1600): File {
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); b.eraseColor(Color.rgb(96, 72, 52))
+        val c = Canvas(b); val p = Paint(Paint.ANTI_ALIAS_FLAG); c.scale(w / 1200f, h / 1600f)
+        p.color = Color.rgb(232, 230, 222)
+        c.drawPath(Path().apply { moveTo(150f + k, 180f); lineTo(1050f, 220f + k); lineTo(1010f, 1430f); lineTo(120f, 1390f); close() }, p)
+        p.color = Color.rgb(25, 25, 30); p.textSize = 40f
+        for (i in 0..19) c.drawText("Oddiy daftar varag'i, $k-bet, $i-qator matni", 210f, 330f + i * 50, p)
+        p.color = Color.rgb(30, 70, 190); p.style = Paint.Style.STROKE; p.strokeWidth = 8f; c.drawCircle(820f, 1300f, 60f, p); p.style = Paint.Style.FILL
+        p.shader = android.graphics.LinearGradient(0f, 0f, 1200f, 0f, 0, 0x70000000, android.graphics.Shader.TileMode.CLAMP); c.drawRect(0f, 0f, 1200f, 1600f, p); p.shader = null
+        return File.createTempFile("foto$k", ".jpg").also { f -> f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 92, it) }; b.recycle() }
+    }
+
+    private fun white(b: Bitmap): Float { var n = 0; var t = 0; for (y in 0 until b.height step 7) for (x in 0 until b.width step 7) { val c = b.getPixel(x, y); t++; if (Color.red(c) > 225 && Color.green(c) > 225 && Color.blue(c) > 225) n++ }; return n.toFloat() / t }
+
+    /** Oddiy yo'l: suratlar → o'zi kesiladi → hammasiga filtr → skan PDF. Matn olish o'zi boshlanmaydi. */
+    @Test
+    fun plainScan() {
+        val repo = App.instance.repository
+        val p = kotlinx.coroutines.runBlocking { repo.createProject((1..4).map { android.net.Uri.fromFile(photo(it)) }, false, "Daftar") }!!
+        assertTrue("kesildi", p.pages.all { it.quad != null })
+        assertTrue("asl surat butun", p.pages.all { pg -> android.graphics.BitmapFactory.decodeFile(repo.pageFile(p.id, pg.id).path).let { it.width == 1200 && it.height == 1600 } })
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        tap(p.title); waitText("Ko‘rinish — hamma sahifaga"); Thread.sleep(2500); shot("50_scan_project")
+        assertTrue("matn olish o'zi boshlanmasin", rule.onAllNodesWithText("Matn aniqlanmoqda", substring = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(androidx.work.WorkManager.getInstance(App.instance).getWorkInfosForUniqueWork(uz.kitobskaner.ocr.OcrWorker.workName(p.id)).get().isEmpty())
+        tap("Oq-qora"); rule.waitUntil(30000) { repo.get(p.id)!!.pages.all { it.filter == uz.kitobskaner.data.ImageFilter.BW } }; Thread.sleep(800); shot("51_scan_all_bw")
+        // oq-qora natija: faqat ikki rang atrofida, qog'oz oq
+        val bw = repo.render(p.id, repo.get(p.id)!!.pages[0], 1200)!!
+        assertTrue("oq ${white(bw)}", white(bw) > .8f)
+        tap("Burish"); rule.waitUntil(30000) { repo.get(p.id)!!.pages.all { it.rotation == 90 } }
+        repeat(3) { r -> tap("Burish"); rule.waitUntil(30000) { repo.get(p.id)!!.pages.all { it.rotation == (180 + r * 90) % 360 } }; rule.waitForIdle() }
+        tap("Kesmaslik"); rule.waitUntil(30000) { repo.get(p.id)!!.pages.all { it.quad == null } }
+        tap("Avto-kesish"); rule.waitUntil(30000) { repo.get(p.id)!!.pages.all { it.quad != null } }
+        tap("Rangli skan"); rule.waitUntil(30000) { repo.get(p.id)!!.pages.all { it.filter == uz.kitobskaner.data.ImageFilter.ENHANCED } }
+        tap("PDF saqlash"); waitText("Skan PDF"); Thread.sleep(2500); shot("52_export")
+        rule.onAllNodesWithText("Word").onFirst().performClick(); waitText("Bu format uchun matn olinadi", true); shot("53_export_word")
+        rule.onAllNodesWithText("PDF").onFirst().performClick(); waitText("Skan PDF")
+        rule.onAllNodesWithText("Hujjatlar", substring = true).let { }
+        scenario.close()
+        // faylning o'zi: 4 sahifa
+        val r = kotlinx.coroutines.runBlocking { App.instance.exporter.export(repo.get(p.id)!!, uz.kitobskaner.pdf.ExportFormat.IMAGE_PDF, App.instance.settings.value) {} }
+        com.tom_roush.pdfbox.pdmodel.PDDocument.load(r.file).use { d -> org.junit.Assert.assertEquals(4, d.numberOfPages) }
+    }
+
+    @Test
+    fun pageEditKeepsOriginal() {
+        val repo = App.instance.repository
+        val p = kotlinx.coroutines.runBlocking { repo.createProject(listOf(android.net.Uri.fromFile(photo(1)), android.net.Uri.fromFile(photo(2))), false, "Tahrir") }!!
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        tap(p.title); waitText("PDF saqlash"); Thread.sleep(800)
+        rule.onAllNodesWithText("1").onFirst().performClick(); Thread.sleep(1500); shot("54_page")
+        scenario.close()
+        // burish retseptda: asl surat o'zgarmaydi, ko'rinish yonboshlaydi va qayta tiklanadi
+        val a = repo.render(p.id, p.pages[0], 900)!!
+        kotlinx.coroutines.runBlocking { repo.rotatePages(p.id, listOf(p.pages[0].id), 90) }
+        val b = repo.render(p.id, repo.get(p.id)!!.pages[0], 900)!!
+        assertTrue(a.height > a.width && b.width > b.height)
+        val base = repo.baseFile(p.id, repo.get(p.id)!!.pages[0])
+        assertTrue("OCR fayli kesilgan nusxa", base != repo.pageFile(p.id, p.pages[0].id) && base.length() > 0)
+    }
+
+    /** 50 varaqli daftar: qo'shish va hammasini birdan filtrlash qotib qolmaydi, sahifalar tartibi saqlanadi. */
+    @Test
+    fun fiftyPages() {
+        val repo = App.instance.repository
+        val files = (1..5).map { android.net.Uri.fromFile(photo(it, 1800, 2400)) }
+        val t0 = System.currentTimeMillis()
+        val p = kotlinx.coroutines.runBlocking { repo.createProject(List(50) { files[it % 5] }, false, "Ellik") }!!
+        val t1 = System.currentTimeMillis()
+        org.junit.Assert.assertEquals(50, p.pages.size)
+        kotlinx.coroutines.runBlocking { repo.setFilter(p.id, p.pages.map { it.id }, uz.kitobskaner.data.ImageFilter.BW) }
+        val t2 = System.currentTimeMillis()
+        println("ELLIK qo'shish ${t1 - t0} ms, filtr ${t2 - t1} ms")
+        val n = repo.get(p.id)!!.pages
+        org.junit.Assert.assertEquals(p.pages.map { it.id }, n.map { it.id })
+        assertTrue(n.all { it.filter == uz.kitobskaner.data.ImageFilter.BW && it.quad != null })
+    }
+
+    /** Eski foydalanuvchining saqlangan sozlamasi: matn olish bir marta o'chadi, keyin tanlovi saqlanadi; eski loyihalar o'qiladi. */
+    @Test
+    fun migration() {
+        val store = App.instance.settings
+        val old = """{"autoOcr":true,"imageFilter":"GRAY"}"""
+        assertTrue(store.restore(old)); assertTrue(!store.value.autoOcr && store.value.imageFilter == uz.kitobskaner.data.ImageFilter.GRAY)
+        store.update { it.copy(autoOcr = true) }
+        val again = kotlinx.serialization.json.Json { encodeDefaults = true }.encodeToString(uz.kitobskaner.data.AppSettings.serializer(), store.value)
+        assertTrue(store.restore(again)); assertTrue(store.value.autoOcr)
+        val pg = kotlinx.serialization.json.Json.decodeFromString(uz.kitobskaner.data.PageInfo.serializer(), """{"id":"x"}""")
+        assertTrue(pg.untouched && pg.filter == null && pg.upright)
+        // burchaklarni burish: to'rt marta 90° — o'ziga qaytadi
+        val q = floatArrayOf(.1f, .2f, .9f, .1f, .8f, .9f, .2f, .8f)
+        var t = q; repeat(4) { t = PageAdjust.rotateQuad(t, 90) }
+        for (i in 0..7) assertTrue(kotlin.math.abs(q[i] - t[i]) < 1e-4)
+        assertTrue(PageAdjust.rotateQuad(q, 90).let { it[0] < it[2] && it[1] < it[7] })
+    }
+
     /** Tanlash oynasi (galereya, fayl) javobini beradi. */
     private fun answer(f: File) = scenario.onActivity { a ->
         val sh = shadowOf(a)

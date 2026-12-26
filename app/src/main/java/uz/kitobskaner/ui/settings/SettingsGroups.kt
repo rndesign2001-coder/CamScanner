@@ -57,7 +57,6 @@ import uz.kitobskaner.BuildConfig
 import uz.kitobskaner.R
 import uz.kitobskaner.data.AppSettings
 import uz.kitobskaner.data.Backup
-import uz.kitobskaner.data.ImageFilter
 import uz.kitobskaner.data.ImageQuality
 import uz.kitobskaner.ui.components.ProgressDialog
 import uz.kitobskaner.ui.components.formatSize
@@ -112,11 +111,12 @@ internal fun ScanGroup() {
     val s = current()
     Group(stringResource(R.string.sec_scan)) {
         Toggle(stringResource(R.string.set_autocrop), stringResource(R.string.set_autocrop_sub), s.autoCrop) { v -> store.update { it.copy(autoCrop = v) } }
+        Toggle(stringResource(R.string.set_autorotate), stringResource(R.string.set_autorotate_sub), s.autoRotate) { v -> store.update { it.copy(autoRotate = v) } }
         Toggle(stringResource(R.string.set_autoocr), stringResource(R.string.set_autoocr_sub), s.autoOcr) { v -> store.update { it.copy(autoOcr = v) } }
         Toggle(stringResource(R.string.set_shutter), stringResource(R.string.set_shutter_sub), s.shutterSound) { v -> store.update { it.copy(shutterSound = v) } }
         Choice(
             stringResource(R.string.image_filter),
-            listOf(ImageFilter.ORIGINAL to R.string.f_original, ImageFilter.ENHANCED to R.string.f_enhanced, ImageFilter.GRAY to R.string.f_gray, ImageFilter.BW to R.string.f_bw).map { it.first to stringResource(it.second) },
+            uz.kitobskaner.ui.components.FILTERS.map { it.first to stringResource(it.second) },
             s.imageFilter,
         ) { v -> store.update { it.copy(imageFilter = v) } }
         Choice(

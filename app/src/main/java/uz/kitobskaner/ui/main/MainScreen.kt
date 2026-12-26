@@ -173,7 +173,7 @@ fun MainScreen(
             importing = 0 to 1
             val p = repo.createFromPdf(uri, PdfTools.displayName(context, uri)) { d, t -> importing = d to t }
             importing = null
-            if (p != null) onOpenProject(p.id) else toast(context, errPdf)
+            if (p != null) { uz.kitobskaner.ocr.OcrWorker.start(context, p.id); onOpenProject(p.id) } else toast(context, errPdf)
         }
     }
     val openPdf = { pdfPicker.launch(arrayOf("application/pdf")) }
@@ -568,7 +568,7 @@ private fun ProjectCard(project: Project, onClick: () -> Unit, onRename: () -> U
                     .background(Color.White)
             ) {
                 if (first != null) AsyncImage(
-                    model = repo.thumbFile(project.id, first.id), contentDescription = null,
+                    model = uz.kitobskaner.ui.components.revisionImage(repo.thumbFile(project.id, first.id), first.revision), contentDescription = null,
                     contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
                 )
             }

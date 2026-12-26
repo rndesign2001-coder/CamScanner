@@ -25,9 +25,22 @@ data class PageInfo(
     val id: String,
     val ocrDone: Boolean = false,
     val confidence: Int = -1,
-    /** Rasm o'zgarganda (burish) oshadi — keshni yangilash uchun. */
+    /** Rasm o'zgarganda oshadi — keshni yangilash uchun. */
     val revision: Int = 0,
-)
+    // --- ko'rinish "retsepti": pages/ dagi asl surat hech qachon o'zgarmaydi
+    /** Kesish burchaklari (chap-yuqori, o'ng-yuqori, o'ng-past, chap-past; x, y — 0..1), asl suratga nisbatan. */
+    val quad: List<Float>? = null,
+    /** Kesilgandan keyin soat mili bo'yicha burish: 0, 90, 180, 270. */
+    val rotation: Int = 0,
+    /** null — eski sahifa: sozlamalardagi filtr eksport paytida qo'llanadi. */
+    val filter: ImageFilter? = null,
+    val brightness: Float = 0f,
+    val contrast: Float = 1f,
+    /** Matn yo'nalishi tekshirilganmi (yangi skanlar bir marta tekshiriladi). */
+    val upright: Boolean = true,
+) {
+    val untouched: Boolean get() = quad == null && rotation == 0
+}
 
 @Serializable
 enum class BlockType { HEADING1, HEADING2, PARAGRAPH, VERSE, IMAGE }

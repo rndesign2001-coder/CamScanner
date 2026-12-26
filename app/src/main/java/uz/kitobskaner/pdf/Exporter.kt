@@ -16,7 +16,6 @@ import uz.kitobskaner.data.BlockType
 import uz.kitobskaner.data.OcrPage
 import uz.kitobskaner.data.Project
 import uz.kitobskaner.data.ProjectRepository
-import uz.kitobskaner.image.ImageProcessing
 import uz.kitobskaner.image.ImageUtils
 import java.io.File
 
@@ -118,10 +117,10 @@ class Exporter(private val context: Context, private val repo: ProjectRepository
                         val searchable = format == ExportFormat.SEARCHABLE_PDF
                         val items = project.pages.map { p ->
                             ImagePdfWriter.Item(
-                                repo.pageFile(project.id, p.id),
+                                { repo.render(project.id, p, settings.imageQuality.maxSide) },
                                 if (searchable) repo.loadOcr(project.id, p.id) else null
                             )
-                        }.filter { it.image.exists() }
+                        }
                         ImagePdfWriter(context, settings).write(project.title, items, searchable, out, onProgress)
                     }
                     ExportFormat.DOCX -> {
@@ -155,13 +154,11 @@ class Exporter(private val context: Context, private val repo: ProjectRepository
         val zip = java.util.zip.ZipOutputStream(out)
         val base = safeName(project.title)
         project.pages.forEachIndexed { i, p ->
-            val src = ImageUtils.decodeFile(repo.pageFile(project.id, p.id), settings.imageQuality.maxSide) ?: return@forEachIndexed
-            val filtered = ImageProcessing.applyFilter(src, settings.imageFilter)
+            val filtered = repo.render(project.id, p, settings.imageQuality.maxSide) ?: return@forEachIndexed
             zip.putNextEntry(java.util.zip.ZipEntry("${base}_${(i + 1).toString().padStart(3, '0')}.jpg"))
             zip.write(ImageUtils.jpegBytes(filtered, settings.imageQuality.jpeg))
             zip.closeEntry()
-            if (filtered !== src) filtered.recycle()
-            src.recycle()
+            filtered.recycle()
             onProgress((i + 1f) / project.pages.size)
         }
         zip.finish()
@@ -174,11 +171,9 @@ class Exporter(private val context: Context, private val repo: ProjectRepository
         withContext(Dispatchers.IO) {
             var n = 0
             project.pages.forEachIndexed { i, p ->
-                val src = ImageUtils.decodeFile(repo.pageFile(project.id, p.id), settings.imageQuality.maxSide) ?: return@forEachIndexed
-                val filtered = ImageProcessing.applyFilter(src, settings.imageFilter)
+                val filtered = repo.render(project.id, p, settings.imageQuality.maxSide) ?: return@forEachIndexed
                 val bytes = ImageUtils.jpegBytes(filtered, settings.imageQuality.jpeg)
-                if (filtered !== src) filtered.recycle()
-                src.recycle()
+                filtered.recycle()
                 if (saveBytesToGallery(bytes, "${safeName(project.title)}_${i + 1}.jpg")) n++
                 onProgress((i + 1f) / project.pages.size)
             }

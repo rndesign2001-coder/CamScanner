@@ -198,53 +198,97 @@ object ImageProcessing {
         return out
     }
 
-    /** Skan PDF uchun rasm filtri. Kiruvchi bitmap qayta ishlatilishi mumkin. */
-    fun applyFilter(src: Bitmap, filter: ImageFilter): Bitmap {
-        if (filter == ImageFilter.ORIGINAL) return src
-        val w = src.width
-        val h = src.height
-        val gray = toGray(src)
+    /** Skan sahifasi uchun rasm filtri. ORIGINAL — o'sha bitmapning o'zi qaytadi. */
+    fun applyFilter(src: Bitmap, filter: ImageFilter): Bitmap = when (filter) {
+        ImageFilter.ORIGINAL -> src
+        ImageFilter.GRAY -> grayToBitmap(normalize(toGray(src)))
+        ImageFilter.BW -> { val n = normalize(toGray(src)); localThreshold(n); grayToBitmap(n) }
+        ImageFilter.ENHANCED -> enhance(src)
+    }
+
+    /**
+     * Oq-qora: har nuqta o'z atrofidagi o'rtacha va tarqoqlikka nisbatan baholanadi (Sauvola),
+     * shu sabab barmoq, soya va burchaklar qora dog'ga aylanmaydi. Natija shu massivning o'ziga yoziladi.
+     */
+    fun localThreshold(g: GrayImage) {
+        val w = g.width; val h = g.height; val d = g.data
+        val r = (max(w, h) / 70).coerceAtLeast(6)
+        val src = d.copyOf()
+        val s1 = IntArray(w); val s2 = IntArray(w)
+        fun row(y: Int, sign: Int) { val b = y * w; for (x in 0 until w) { val v = src[b + x].toInt() and 0xFF; s1[x] += sign * v; s2[x] += sign * v * v } }
+        for (y in 0 until min(h, r)) row(y, 1)
+        for (y in 0 until h) {
+            if (y + r < h) row(y + r, 1)
+            if (y - r - 1 >= 0) row(y - r - 1, -1)
+            val rows = min(h - 1, y + r) - max(0, y - r) + 1
+            var a = 0L; var q = 0L
+            for (x in 0 until min(w, r)) { a += s1[x]; q += s2[x] }
+            for (x in 0 until w) {
+                if (x + r < w) { a += s1[x + r]; q += s2[x + r] }
+                if (x - r - 1 >= 0) { a -= s1[x - r - 1]; q -= s2[x - r - 1] }
+                val n = rows * (min(w - 1, x + r) - max(0, x - r) + 1)
+                val m = a.toFloat() / n
+                val sd = kotlin.math.sqrt(max(0f, q.toFloat() / n - m * m))
+                val t = m * (1f + .22f * (sd / 110f - 1f))
+                d[y * w + x] = (src[y * w + x].toInt() and 0xFF).let { v -> if (v < t || v < 48) 0 else 255.toByte() } // juda qora soha (rasm) qoraligicha
+            }
+        }
+    }
+
+    /** Rangli skan: qog'oz oqartiriladi, chiroqdan tushgan rangli dog'lar yo'qoladi, bosma ranglar saqlanadi. */
+    private fun enhance(src: Bitmap): Bitmap {
+        val w = src.width; val h = src.height
+        val px = IntArray(w)
+        val block = max(8, min(w, h) / 90)
+        val gw = (w + block - 1) / block; val gh = (h + block - 1) / block
+        val grid = Array(3) { IntArray(gw * gh) }
+        for (y in 0 until h step 2) {
+            src.getPixels(px, 0, w, 0, y, w, 1)
+            val gy = y / block * gw
+            for (x in 0 until w step 2) {
+                val c = px[x]; val i = gy + x / block
+                val r = c shr 16 and 255; val g = c shr 8 and 255; val b = c and 255
+                if (r > grid[0][i]) grid[0][i] = r
+                if (g > grid[1][i]) grid[1][i] = g
+                if (b > grid[2][i]) grid[2][i] = b
+            }
+        }
+        val bg = Array(3) { c -> var g = grid[c]; repeat(2) { g = maxFilter(g, gw, gh) }; repeat(3) { g = boxBlur(g, gw, gh) }; g }
+        val lum = IntArray(gw * gh) { (bg[0][it] * 77 + bg[1][it] * 150 + bg[2][it] * 29) shr 8 }
+        val paper = lum.copyOf().also { it.sort() }[(lum.size * .9f).toInt().coerceIn(0, lum.size - 1)]
+        for (i in lum.indices) {
+            val hi = max(bg[0][i], max(bg[1][i], bg[2][i])); val lo = min(bg[0][i], min(bg[1][i], bg[2][i]))
+            // rangi sust fon — qog'oz (chiroq tusi olib tashlanadi); to'q rangli soha — rasm yoki bosma rang (tusi qoladi)
+            val k = ((lo.toFloat() / max(1, hi) - .55f) / .2f).coerceIn(0f, 1f)
+            val floor = max(40, (paper * (.75f - .3f * k)).toInt()) // to'q rasm sun'iy yorishib ketmasin
+            for (c in 0..2) bg[c][i] = max(floor, (bg[c][i] * k + lum[i] * (1 - k)).toInt())
+        }
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val row = IntArray(w)
-        when (filter) {
-            ImageFilter.GRAY, ImageFilter.BW -> {
-                val norm = normalize(gray)
-                val t = if (filter == ImageFilter.BW) otsu(histogram(norm.data)).coerceIn(60, 215) else -1
-                for (y in 0 until h) {
-                    for (x in 0 until w) {
-                        var v = norm.data[y * w + x].toInt() and 0xFF
-                        if (t >= 0) v = if (v <= t) 0 else 255
-                        row[x] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
-                    }
-                    out.setPixels(row, 0, w, 0, y, w, 1)
-                }
+        // fonni qatorlab bilinear tiklash
+        val line = Array(3) { FloatArray(gw) }
+        val xi = IntArray(w); val xt = FloatArray(w)
+        for (x in 0 until w) { val f = ((x + .5f) / block - .5f).coerceIn(0f, gw - 1f); xi[x] = f.toInt(); xt[x] = f - xi[x] }
+        for (y in 0 until h) {
+            val f = ((y + .5f) / block - .5f).coerceIn(0f, gh - 1f); val y0 = f.toInt(); val y1 = min(gh - 1, y0 + 1); val t = f - y0
+            for (c in 0..2) for (x in 0 until gw) line[c][x] = bg[c][y0 * gw + x] * (1 - t) + bg[c][y1 * gw + x] * t
+            src.getPixels(px, 0, w, 0, y, w, 1)
+            for (x in 0 until w) {
+                val a = xi[x]; val b = min(gw - 1, a + 1); val u = xt[x]
+                val p = px[x]
+                var r = levels(((p shr 16 and 255) * 255 / (line[0][a] * (1 - u) + line[0][b] * u)).toInt())
+                var g = levels(((p shr 8 and 255) * 255 / (line[1][a] * (1 - u) + line[1][b] * u)).toInt())
+                var bl = levels(((p and 255) * 255 / (line[2][a] * (1 - u) + line[2][b] * u)).toInt())
+                // biroz to'yinganlik
+                val l = (r * 77 + g * 150 + bl * 29) shr 8
+                r = (l + (r - l) * 5 / 4).coerceIn(0, 255); g = (l + (g - l) * 5 / 4).coerceIn(0, 255); bl = (l + (bl - l) * 5 / 4).coerceIn(0, 255)
+                px[x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or bl
             }
-            else -> { // ENHANCED — rangli, fon oqartirilgan
-                val bg = background(gray)
-                for (y in 0 until h) {
-                    src.getPixels(row, 0, w, 0, y, w, 1)
-                    for (x in 0 until w) {
-                        val c = row[x]
-                        val b = bg[y * w + x].toInt() and 0xFF
-                        var r = ((c shr 16) and 0xFF) * 255 / b
-                        var g = ((c shr 8) and 0xFF) * 255 / b
-                        var bl = (c and 0xFF) * 255 / b
-                        r = levels(r); g = levels(g); bl = levels(bl)
-                        // biroz to'yinganlik
-                        val l = (r * 77 + g * 150 + bl * 29) shr 8
-                        r = (l + (r - l) * 5 / 4).coerceIn(0, 255)
-                        g = (l + (g - l) * 5 / 4).coerceIn(0, 255)
-                        bl = (l + (bl - l) * 5 / 4).coerceIn(0, 255)
-                        row[x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or bl
-                    }
-                    out.setPixels(row, 0, w, 0, y, w, 1)
-                }
-            }
+            out.setPixels(px, 0, w, 0, y, w, 1)
         }
         return out
     }
 
-    private fun levels(v: Int): Int = ((v - 18) * 255 / 222).coerceIn(0, 255)
+    private fun levels(v: Int): Int = ((v - 22) * 255 / 212).coerceIn(0, 255)
 
     fun grayToBitmap(g: GrayImage): Bitmap {
         val out = Bitmap.createBitmap(g.width, g.height, Bitmap.Config.ARGB_8888)

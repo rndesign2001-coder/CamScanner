@@ -1,6 +1,7 @@
 package uz.kitobskaner.pdf
 
 import android.content.Context
+import android.graphics.Bitmap
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -14,9 +15,7 @@ import com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode
 import com.tom_roush.pdfbox.util.Matrix
 import uz.kitobskaner.data.AppSettings
 import uz.kitobskaner.data.OcrPage
-import uz.kitobskaner.image.ImageProcessing
 import uz.kitobskaner.image.ImageUtils
-import java.io.File
 import java.io.OutputStream
 import java.util.Calendar
 import kotlin.math.max
@@ -27,7 +26,8 @@ import kotlin.math.max
  */
 class ImagePdfWriter(private val context: Context, private val settings: AppSettings) {
 
-    class Item(val image: File, val ocr: OcrPage?)
+    /** [image] — tayyor (kesilgan, filtrlangan) sahifani chizib beradi; navbati kelganda bir marta chaqiriladi. */
+    class Item(val image: () -> Bitmap?, val ocr: OcrPage?)
 
     fun write(title: String, items: List<Item>, searchable: Boolean, out: OutputStream, onProgress: (Float) -> Unit): Int {
         PDFBoxResourceLoader.init(context.applicationContext)
@@ -45,13 +45,11 @@ class ImagePdfWriter(private val context: Context, private val settings: AppSett
             val glyphCache = HashMap<Int, Boolean>()
 
             items.forEachIndexed { index, item ->
-                val src = ImageUtils.decodeFile(item.image, settings.imageQuality.maxSide) ?: return@forEachIndexed
-                val filtered = ImageProcessing.applyFilter(src, settings.imageFilter)
+                val filtered = item.image() ?: return@forEachIndexed
                 val bytes = ImageUtils.jpegBytes(filtered, settings.imageQuality.jpeg)
                 val iw = filtered.width
                 val ih = filtered.height
-                if (filtered != src) filtered.recycle()
-                src.recycle()
+                filtered.recycle()
 
                 val img = JPEGFactory.createFromByteArray(doc, bytes)
                 val pw = 595f

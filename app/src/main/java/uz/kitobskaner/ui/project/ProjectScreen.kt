@@ -1,6 +1,5 @@
 package uz.kitobskaner.ui.project
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,7 +30,10 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Crop
+import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.HourglassTop
@@ -150,6 +152,30 @@ fun ProjectScreen(
         val cur = repo.get(projectId)
         if (App.instance.settings.value.autoOcr && cur != null && cur.pages.any { !it.ocrDone }) OcrWorker.start(context, projectId)
     }
+    // teskari olingan sahifalar jimgina, bittalab to'g'rilanadi (matn olinayotgan bo'lsa buni OCR ishi o'zi qiladi)
+    LaunchedEffect(projectId, p.pages.size, running) {
+        if (running || !App.instance.settings.value.autoRotate) return@LaunchedEffect
+        val orienter = lazy { uz.kitobskaner.ocr.Orienter(context.applicationContext) }
+        try {
+            while (true) {
+                val next = repo.get(projectId)?.pages?.firstOrNull { !it.upright } ?: break
+                OcrWorker.fixOrientation(repo, projectId, next, orienter)
+            }
+        } finally { if (orienter.isInitialized()) orienter.value.close() }
+    }
+
+    val busyText = stringResource(R.string.act_applying)
+    var busy by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    val cropDone = stringResource(R.string.crop_done); val cropNone = stringResource(R.string.crop_none)
+    /** Amal tanlangan sahifalarga, tanlov bo'lmasa — hammasiga. */
+    val targets = if (selection.isEmpty()) p.pages else p.pages.filter { it.id in selection }
+    fun batch(block: suspend (List<String>, (Int, Int) -> Unit) -> Unit) {
+        if (busy != null || targets.isEmpty()) return
+        val ids = targets.map { it.id }
+        busy = 0 to ids.size
+        scope.launch { try { block(ids) { d, t -> busy = d to t } } finally { busy = null } }
+    }
+    fun reread(lost: Int) { if (lost > 0 && App.instance.settings.value.autoOcr) OcrWorker.start(context, projectId) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -159,18 +185,19 @@ fun ProjectScreen(
                     navigationIcon = { IconButton(onClick = { selection = emptySet() }) { Icon(Icons.Rounded.Close, null) } },
                     title = { Text(stringResource(R.string.n_selected, selection.size)) },
                     actions = {
+                        TextButton(onClick = { selection = p.pages.map { it.id }.toSet() }) { Text(stringResource(R.string.select_all)) }
                         IconButton(onClick = {
                             val ids = selection
                             selection = emptySet()
                             scope.launch { repo.resetOcr(projectId, ids); OcrWorker.start(context, projectId) }
-                        }) { Icon(Icons.Rounded.Refresh, stringResource(R.string.rerecognize)) }
+                        }) { Icon(Icons.Rounded.TextSnippet, stringResource(R.string.act_text)) }
                         IconButton(onClick = {
                             val ids = selection
                             selection = emptySet()
                             scope.launch {
                                 var any = false
                                 ids.forEach { if (repo.splitPage(projectId, it)) any = true }
-                                if (any) OcrWorker.start(context, projectId)
+                                if (any && App.instance.settings.value.autoOcr) OcrWorker.start(context, projectId)
                             }
                         }) { Icon(Icons.Rounded.AutoStories, stringResource(R.string.split_page)) }
                         IconButton(onClick = {
@@ -249,7 +276,7 @@ fun ProjectScreen(
                     ) {
                         Icon(Icons.Rounded.IosShare, null)
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.export_btn), fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.pdf_save_btn), fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -266,7 +293,38 @@ fun ProjectScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            if (p.pages.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        if (selection.isEmpty()) stringResource(R.string.look_all) else stringResource(R.string.look_sel, selection.size),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    val used = targets.map { repo.filterOf(it) }.distinct()
+                    uz.kitobskaner.ui.components.LookPicker(projectId, targets.firstOrNull() ?: p.pages.first(), used.singleOrNull(), busy == null) { f ->
+                        batch { ids, prog -> repo.setFilter(projectId, ids, f, prog) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val cropped = targets.isNotEmpty() && targets.all { it.quad != null }
+                        ActionTile(if (cropped) Icons.Rounded.CropFree else Icons.Rounded.Crop, stringResource(if (cropped) R.string.act_uncrop else R.string.act_crop), Modifier.weight(1f)) {
+                            batch { ids, prog ->
+                                if (cropped) reread(repo.uncropPages(projectId, ids, prog)) else {
+                                    val n = repo.autoCropPages(projectId, ids, prog)
+                                    reread(n)
+                                    uz.kitobskaner.ui.components.toast(context, if (n > 0) cropDone.format(n, ids.size) else cropNone)
+                                }
+                            }
+                        }
+                        ActionTile(Icons.AutoMirrored.Rounded.RotateRight, stringResource(R.string.act_rotate), Modifier.weight(1f)) {
+                            batch { ids, prog -> reread(repo.rotatePages(projectId, ids, 90, prog)) }
+                        }
+                        if (selection.isEmpty() && !running && p.ocrDoneCount < p.pages.size) ActionTile(Icons.Rounded.TextSnippet, stringResource(R.string.act_text), Modifier.weight(1f)) {
+                            OcrWorker.start(context, projectId)
+                        }
+                    }
+                }
+            }
+            // matn kartasi faqat kerak bo'lganda: matn olinayotganda yoki olingan bo'lsa
+            if (running || p.ocrDoneCount > 0 || p.pages.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 StatusCard(
                     language = p.effectiveLanguage ?: p.language,
                     auto = p.language == "auto",
@@ -278,6 +336,9 @@ fun ProjectScreen(
                     onStart = { OcrWorker.start(context, projectId) },
                     onStop = { OcrWorker.cancel(context, projectId) },
                 )
+            }
+            if (p.pages.size > 1 && selection.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                Text(stringResource(R.string.select_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             itemsIndexed(p.pages, key = { _, it -> it.id }) { index, page ->
                 PageThumb(
@@ -298,7 +359,8 @@ fun ProjectScreen(
     }
 
     if (showSource) SourceSheet(source, onDismiss = { showSource = false }, onBookCam = onBookCam)
-    importing?.let { (d, t) -> ProgressDialog("Sahifalar qo'shilmoqda", if (t > 0) d.toFloat() / t else null, "$d / $t") }
+    busy?.let { (d, t) -> if (t > 2) ProgressDialog(busyText, if (t > 0) d.toFloat() / t else null, "$d / $t") }
+    importing?.let { (d, t) -> ProgressDialog(stringResource(R.string.adding_pages), if (t > 0) d.toFloat() / t else null, "$d / $t") }
     if (showRename) RenameDialog(p.title, stringResource(R.string.book_name), onDismiss = { showRename = false }) {
         scope.launch { repo.rename(projectId, it) }
         showRename = false
@@ -308,9 +370,9 @@ fun ProjectScreen(
         if (lang != p.language) {
             if (p.ocrDoneCount > 0) pendingLanguage = lang
             else scope.launch {
-                OcrWorker.cancel(context, projectId)
+                if (running) OcrWorker.cancel(context, projectId)
                 repo.setLanguage(projectId, lang)
-                OcrWorker.start(context, projectId)
+                if (running) OcrWorker.start(context, projectId)
             }
         }
     }
@@ -372,6 +434,17 @@ fun ProjectScreen(
 }
 
 @Composable
+private fun ActionTile(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+    Surface(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+        Column(Modifier.padding(vertical = 9.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            Spacer(Modifier.height(3.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
 private fun StatusCard(
     language: String,
     auto: Boolean,
@@ -430,7 +503,8 @@ private fun StatusCard(
             }
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
+                // tugma doim to'liq sig'adi, til nomi esa qolgan joyga qisqaradi
+                Box(Modifier.weight(1f)) { Surface(
                     onClick = onLanguage,
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.secondaryContainer,
@@ -445,20 +519,19 @@ private fun StatusCard(
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
-                }
-                Spacer(Modifier.weight(1f))
-                AnimatedVisibility(visible = total > 0 && done < total) {
+                } }
+                if (total > 0 && done < total) {
                     if (running) {
                         FilledTonalButton(onClick = onStop, shape = RoundedCornerShape(14.dp)) {
                             Icon(Icons.Rounded.Stop, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(stringResource(R.string.stop))
+                            Text(stringResource(R.string.stop), maxLines = 1, softWrap = false)
                         }
                     } else {
                         Button(onClick = onStart, shape = RoundedCornerShape(14.dp)) {
                             Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(stringResource(R.string.recognize))
+                            Text(stringResource(R.string.recognize), maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -493,7 +566,7 @@ private fun PageThumb(
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick)
         ) {
             AsyncImage(
-                model = repo.thumbFile(projectId, page.id),
+                model = uz.kitobskaner.ui.components.revisionImage(repo.thumbFile(projectId, page.id), page.revision),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

@@ -32,7 +32,7 @@
     <string name="convert_note">Текстовые PDF конвертируются напрямую. Для сканированных PDF сначала распознаётся текст (OCR).</string>
     <string name="convert_title">Конвертация</string>
     <string name="copy_text">Копировать текст</string>
-    <string name="default_book_title">Книга</string>
+    <string name="default_book_title">Скан</string>
     <string name="default_language">Язык OCR по умолчанию</string>
     <string name="delete">Удалить</string>
     <string name="delete_book">Удалить книгу</string>
@@ -53,8 +53,8 @@
     <string name="export_as">Формат</string>
     <string name="export_btn">PDF / Экспорт</string>
     <string name="export_title">Экспорт</string>
-    <string name="f_bw">Ч/Б</string>
-    <string name="f_enhanced">Улучшенный</string>
+    <string name="f_bw">Чёрно-белый</string>
+    <string name="f_enhanced">Цветной скан</string>
     <string name="f_gray">Серый</string>
     <string name="f_original">Оригинал</string>
     <string name="file_name">Имя файла</string>
@@ -75,7 +75,7 @@
     <string name="from">Из</string>
     <string name="hero_subtitle">Сканируйте, распознавайте текст, открывайте и редактируйте Word/Excel/PDF, ставьте подписи и печати — без интернета.</string>
     <string name="hero_title">Документы, книги,\nподписи — в одном месте</string>
-    <string name="image_filter">Фильтр изображения</string>
+    <string name="image_filter">Вид новых сканов</string>
     <string name="image_quality">Качество изображения</string>
     <string name="jpg_resolution">Разрешение JPG</string>
     <string name="lang_auto">Авто</string>
@@ -109,7 +109,7 @@
     <string name="no_text_found">Текст не найден</string>
     <string name="no_text_on_page">На этой странице текст не найден.</string>
     <string name="not_recognized">Текст не распознан</string>
-    <string name="not_recognized_yet">Текст ещё не распознан.\nНажмите «Распознать» на странице книги.</string>
+    <string name="not_recognized_yet">Текст этой страницы ещё не распознан.</string>
     <string name="ocr_notif">%1$d / %2$d стр.</string>
     <string name="ocr_only_done">В текстовые форматы попадут только распознанные страницы.</string>
     <string name="ocr_progress">Текст распознан на %1$d из %2$d стр.</string>
@@ -134,10 +134,10 @@
     <string name="pal_ocean">Океан</string>
     <string name="pal_rose">Роза</string>
     <string name="pal_sunset">Закат</string>
-    <string name="pdf_book">PDF-книга</string>
+    <string name="pdf_book">Книга PDF (с текстом)</string>
     <string name="pdf_book_sub">Текст заново сверстан: красивый шрифт, жирный текст, заголовки, оглавление. Можно копировать.</string>
-    <string name="pdf_scan">Обычный скан PDF</string>
-    <string name="pdf_scan_sub">Только очищенные изображения страниц</string>
+    <string name="pdf_scan">Скан PDF</string>
+    <string name="pdf_scan_sub">Страницы как изображения — быстро и точно. Распознавание не нужно.</string>
     <string name="pdf_searchable">PDF с поиском</string>
     <string name="pdf_searchable_sub">Оригинальный вид + невидимый текстовый слой: поиск и копирование</string>
     <string name="preparing">Подготовка…</string>
@@ -739,7 +739,7 @@
     <string name="set_autocrop">Автообрезка</string>
     <string name="set_autocrop_sub">Находит края листа и убирает лишнее</string>
     <string name="set_autoocr">Сразу распознавать текст</string>
-    <string name="set_autoocr_sub">Если выключено, только по вашей команде</string>
+    <string name="set_autoocr_sub">Распознавание запускается само после скана. Если выключено — только по кнопке</string>
     <string name="set_shutter">Звук затвора</string>
     <string name="set_shutter_sub">При съёмке в сканере приложения</string>
     <string name="set_quality">Качество изображений</string>
@@ -793,4 +793,23 @@
     <string name="set_licenses">Библиотеки с открытым кодом</string>
     <string name="set_licenses_sub">Программы и шрифты в приложении</string>
     <string name="pick_folder">Выбрать папку</string>
+    <string name="look_all">Вид — для всех страниц</string>
+    <string name="look_sel">Вид — для выбранных (%1$d)</string>
+    <string name="act_crop">Автообрезка</string>
+    <string name="act_uncrop">Без обрезки</string>
+    <string name="act_rotate">Повернуть</string>
+    <string name="act_text">Распознать текст</string>
+    <string name="act_applying">Применяется…</string>
+    <string name="crop_done">Обрезано страниц: %1$d из %2$d</string>
+    <string name="crop_none">Края листа не найдены. Откройте страницу и укажите углы вручную.</string>
+    <string name="select_hint">Удерживайте страницу, чтобы выбрать несколько</string>
+    <string name="pdf_save_btn">Сохранить PDF</string>
+    <string name="needs_text">Для этого формата нужен текст: готово %1$d из %2$d. Нажмите «Сохранить» — остальное распознается, и файл создастся сам.</string>
+    <string name="waiting_text">Распознавание: %1$d из %2$d</string>
+    <string name="filter_all">Фильтр ко всем страницам</string>
+    <string name="doc_found">Документ найден — снимайте</string>
+    <string name="set_autorotate">Исправлять перевёрнутые страницы</string>
+    <string name="set_autorotate_sub">В новых сканах страница сама поворачивается по тексту</string>
+    <string name="crop_drag_hint">Перетащите углы к краям листа</string>
+    <string name="adding_pages">Страницы готовятся</string>
 </resources>

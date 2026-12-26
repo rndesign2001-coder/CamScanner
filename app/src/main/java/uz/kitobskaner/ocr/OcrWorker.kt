@@ -39,8 +39,13 @@ class OcrWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
         cancelNotification()
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun process(): Result {
+        val orienter = lazy { Orienter(applicationContext) }
+        try { return process(orienter) } finally { if (orienter.isInitialized()) orienter.value.close() }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun process(orienter: Lazy<Orienter>): Result {
         val projectId = inputData.getString(KEY_PROJECT) ?: return Result.failure()
         val app = applicationContext as App
         val repo = app.repository
@@ -61,7 +66,7 @@ class OcrWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
 
         // --- til aniqlash (avto rejim)
         val language: String = project.effectiveLanguage ?: run {
-            val detected = detectLanguage(projectId, project.pages.map { it.id }) ?: "uzb+eng"
+            val detected = detectLanguage(projectId, project.pages.map { it.id }, orienter) ?: "uzb+eng"
             repo.setDetectedLanguage(projectId, detected)
             detected
         }
@@ -80,6 +85,7 @@ class OcrWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
         val attempted = HashSet<String>(todo)
         val total = AtomicInteger(todo.size)
         val recognizer = PageRecognizer(applicationContext)
+        val orientLock = Mutex()
         val dispatcher = Dispatchers.Default.limitedParallelism(workers)
 
         coroutineScope {
@@ -99,8 +105,13 @@ class OcrWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
                                 queue.removeFirstOrNull()?.also { attempted += it }
                             } ?: break
                             val current = repo.get(projectId) ?: break
-                            if (current.pages.none { it.id == pageId && !it.ocrDone }) continue
-                            val file = repo.pageFile(projectId, pageId)
+                            var page = current.pages.find { it.id == pageId && !it.ocrDone } ?: continue
+                            if (!page.upright) {
+                                // teskari sahifadan matn chiqmaydi — avval tiklanadi
+                                orientLock.withLock { fixOrientation(repo, projectId, page, orienter) }
+                                page = repo.get(projectId)?.pages?.find { it.id == pageId } ?: continue
+                            }
+                            val file = repo.baseFile(projectId, page)
                             if (!file.exists()) continue
                             var result: OcrPage? = null
                             for (side in intArrayOf(PageRecognizer.OCR_MAX_SIDE, 2000)) {
@@ -131,14 +142,19 @@ class OcrWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
         applicationContext.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
     }
 
-    private suspend fun detectLanguage(projectId: String, pageIds: List<String>): String? =
+    private suspend fun detectLanguage(projectId: String, pageIds: List<String>, orienter: Lazy<Orienter>): String? =
         withContext(Dispatchers.Default) {
             val repo = (applicationContext as App).repository
             val recognizer = PageRecognizer(applicationContext)
             val sample = StringBuilder()
             OcrEngine(applicationContext, "uzb+rus").use { engine ->
                 for (pid in pageIds.take(3)) {
-                    val prepared = recognizer.prepare(repo.pageFile(projectId, pid), 1800) ?: continue
+                    var page = repo.get(projectId)?.pages?.find { it.id == pid } ?: continue
+                    if (!page.upright) {
+                        fixOrientation(repo, projectId, page, orienter)
+                        page = repo.get(projectId)?.pages?.find { it.id == pid } ?: continue
+                    }
+                    val prepared = recognizer.prepare(repo.baseFile(projectId, page), 1800) ?: continue
                     sample.append(engine.text(prepared.norm)).append('\n')
                     LanguageDetector.detect(sample.toString())?.let { if (sample.length > 400) return@withContext it }
                 }
@@ -178,6 +194,16 @@ class OcrWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
     }
 
     companion object {
+        /** Sahifa teskari bo'lsa buradi. Xato bo'lsa ham "tekshirildi" deb belgilanadi — qayta-qayta urinilmaydi. */
+        suspend fun fixOrientation(repo: uz.kitobskaner.data.ProjectRepository, projectId: String, page: uz.kitobskaner.data.PageInfo, orienter: Lazy<Orienter>) {
+            val turn = withContext(Dispatchers.Default) {
+                try {
+                    repo.render(projectId, page, 1400, uz.kitobskaner.data.ImageFilter.ORIGINAL)?.let { b -> orienter.value.needed(b).also { b.recycle() } } ?: 0
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { 0 }
+            }
+            repo.setUpright(projectId, page, turn)
+        }
+
         const val KEY_PROJECT = "project"
         const val KEY_DONE = "done"
         const val KEY_TOTAL = "total"

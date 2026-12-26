@@ -33,7 +33,7 @@
     <string name="convert_note">Matnli PDF\'lar to\'g\'ridan-to\'g\'ri o\'tkaziladi. Skanerlangan PDF uchun avval matn aniqlanadi (OCR).</string>
     <string name="convert_title">Konvertatsiya</string>
     <string name="copy_text">Matnni nusxalash</string>
-    <string name="default_book_title">Kitob</string>
+    <string name="default_book_title">Skan</string>
     <string name="default_language">Standart OCR tili</string>
     <string name="delete">O\'chirish</string>
     <string name="delete_book">Kitobni o\'chirish</string>
@@ -55,9 +55,9 @@
     <string name="export_btn">PDF / Eksport</string>
     <string name="export_title">Eksport</string>
     <string name="f_bw">Oq-qora</string>
-    <string name="f_enhanced">Yorqin</string>
+    <string name="f_enhanced">Rangli skan</string>
     <string name="f_gray">Kulrang</string>
-    <string name="f_original">Asl</string>
+    <string name="f_original">Asl rasm</string>
     <string name="file_name">Fayl nomi</string>
     <string name="files_subtitle">Yaratilgan PDF, Word, Excel va rasmlar</string>
     <string name="fmt_excel">Excel (XLSX)</string>
@@ -76,7 +76,7 @@
     <string name="from">Qayerdan</string>
     <string name="hero_subtitle">Skanerlang, matnni ajrating, Word/Excel/PDF\'ni oching va tahrirlang, imzo va muhr qo\'ying — internetsiz.</string>
     <string name="hero_title">Hujjatlar, kitoblar,\nimzolar — bir joyda</string>
-    <string name="image_filter">Rasm filtri</string>
+    <string name="image_filter">Yangi skanlar ko‘rinishi</string>
     <string name="image_quality">Rasm sifati</string>
     <string name="jpg_resolution">JPG aniqligi</string>
     <string name="lang_auto">Avto</string>
@@ -110,7 +110,7 @@
     <string name="no_text_found">Matn topilmadi</string>
     <string name="no_text_on_page">Bu sahifada matn topilmadi.</string>
     <string name="not_recognized">Matn aniqlanmagan</string>
-    <string name="not_recognized_yet">Matn hali aniqlanmagan.\nKitob sahifasida \"Aniqlash\" tugmasini bosing.</string>
+    <string name="not_recognized_yet">Bu sahifadan hali matn olinmagan.</string>
     <string name="ocr_notif">%1$d / %2$d sahifa</string>
     <string name="ocr_only_done">Matnli formatlarga faqat aniqlangan sahifalar kiradi.</string>
     <string name="ocr_progress">Matn %1$d / %2$d sahifada aniqlangan</string>
@@ -135,10 +135,10 @@
     <string name="pal_ocean">Okean</string>
     <string name="pal_rose">Atirgul</string>
     <string name="pal_sunset">Shafaq</string>
-    <string name="pdf_book">Kitob PDF</string>
+    <string name="pdf_book">Kitob PDF (matn bilan)</string>
     <string name="pdf_book_sub">Matn qayta sahifalanadi: chiroyli shrift, qalin yozuvlar, sarlavhalar, mundarija. Nusxalash mumkin.</string>
-    <string name="pdf_scan">Oddiy skan PDF</string>
-    <string name="pdf_scan_sub">Faqat tozalangan sahifa rasmlari</string>
+    <string name="pdf_scan">Skan PDF</string>
+    <string name="pdf_scan_sub">Sahifalar rasm holida — tez va aniq. Matn olish shart emas.</string>
     <string name="pdf_searchable">Qidiriladigan skan PDF</string>
     <string name="pdf_searchable_sub">Asl ko\'rinish + ko\'rinmas matn qatlami: qidirish va nusxalash ishlaydi</string>
     <string name="preparing">Tayyorlanmoqda…</string>
@@ -740,7 +740,7 @@
     <string name="set_autocrop">Avtomatik kesish</string>
     <string name="set_autocrop_sub">Varaq chetlari topilib, ortiqcha joy olib tashlanadi</string>
     <string name="set_autoocr">Matnni darhol aniqlash</string>
-    <string name="set_autoocr_sub">O‘chirilsa, matn faqat siz so‘raganda aniqlanadi</string>
+    <string name="set_autoocr_sub">Skandan keyin matn olish o‘zi boshlanadi. O‘chiq bo‘lsa — faqat “Matn olish” bosilganda</string>
     <string name="set_shutter">Surat tovushi</string>
     <string name="set_shutter_sub">Ilova skanerida suratga olganda</string>
     <string name="set_quality">Rasm sifati</string>
@@ -794,4 +794,23 @@
     <string name="set_licenses">Ochiq kodli kutubxonalar</string>
     <string name="set_licenses_sub">Ilovada ishlatilgan dasturlar va shriftlar</string>
     <string name="pick_folder">Papka tanlash</string>
+    <string name="look_all">Ko‘rinish — hamma sahifaga</string>
+    <string name="look_sel">Ko‘rinish — tanlangan %1$d ta sahifaga</string>
+    <string name="act_crop">Avto-kesish</string>
+    <string name="act_uncrop">Kesmaslik</string>
+    <string name="act_rotate">Burish</string>
+    <string name="act_text">Matn olish</string>
+    <string name="act_applying">Qo‘llanmoqda…</string>
+    <string name="crop_done">%1$d / %2$d sahifa kesildi</string>
+    <string name="crop_none">Varaq chetlari topilmadi. Sahifani ochib, burchaklarni qo‘lda belgilang.</string>
+    <string name="select_hint">Bir nechta sahifani tanlash uchun bosib turing</string>
+    <string name="pdf_save_btn">PDF saqlash</string>
+    <string name="needs_text">Bu format uchun matn olinadi: %1$d / %2$d sahifa tayyor. “Saqlash” bosilsa, qolgani aniqlanib, fayl o‘zi tayyorlanadi.</string>
+    <string name="waiting_text">Matn olinmoqda: %1$d / %2$d sahifa</string>
+    <string name="filter_all">Filtrni hamma sahifaga</string>
+    <string name="doc_found">Hujjat topildi — suratga oling</string>
+    <string name="set_autorotate">Teskari sahifani to‘g‘rilash</string>
+    <string name="set_autorotate_sub">Yangi skanda matn yo‘nalishi tekshirilib, sahifa o‘zi tik qilinadi</string>
+    <string name="crop_drag_hint">Burchaklarni varaq chetiga suring</string>
+    <string name="adding_pages">Sahifalar tayyorlanmoqda</string>
 </resources>

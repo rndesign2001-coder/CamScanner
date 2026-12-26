@@ -69,7 +69,9 @@ data class AppSettings(
     val imageQuality: ImageQuality = ImageQuality.MEDIUM,
     // Skaner
     val autoCrop: Boolean = true,
-    val autoOcr: Boolean = true,
+    val autoOcr: Boolean = false,
+    /** Teskari olingan sahifalarni o'zi to'g'rilaydi. */
+    val autoRotate: Boolean = true,
     val shutterSound: Boolean = true,
     // Umumiy
     /** 0 — bosh sahifa, 1 — fayllar. */
@@ -79,6 +81,8 @@ data class AppSettings(
     val appLock: Boolean = false,
     val lockAfterMin: Int = 1,
     val secureScreen: Boolean = false,
+    /** Sozlamalar avlodi: standart qiymat o'zgarganda eski saqlangan nusxani bir marta yangilash uchun. */
+    val rev: Int = 0,
 )
 
 class SettingsStore(context: Context) {
@@ -90,16 +94,19 @@ class SettingsStore(context: Context) {
     val value: AppSettings get() = _state.value
 
     private fun load(): AppSettings = try {
-        prefs.getString("json", null)?.let { json.decodeFromString<AppSettings>(it) } ?: AppSettings()
+        prefs.getString("json", null)?.let { migrate(json.decodeFromString<AppSettings>(it)) } ?: AppSettings(rev = REV)
     } catch (e: Exception) {
-        AppSettings()
+        AppSettings(rev = REV)
     }
+
+    /** 1-avlod: skandan keyin matn olish endi o'zi boshlanmaydi (xohlagan foydalanuvchi sozlamadan yoqadi). */
+    private fun migrate(s: AppSettings) = if (s.rev >= REV) s else s.copy(autoOcr = false, rev = REV)
 
     fun dump(): String = json.encodeToString(AppSettings.serializer(), _state.value)
 
     /** Zaxiradan tiklash; qulf sozlamalari shu telefonnikicha qoladi. */
     fun restore(s: String) {
-        val r = try { json.decodeFromString<AppSettings>(s) } catch (_: Exception) { return }
+        val r = try { migrate(json.decodeFromString<AppSettings>(s)) } catch (_: Exception) { return }
         update { r.copy(appLock = it.appLock, lockAfterMin = it.lockAfterMin, secureScreen = it.secureScreen) }
     }
 
@@ -108,4 +115,6 @@ class SettingsStore(context: Context) {
         _state.value = next
         prefs.edit().putString("json", json.encodeToString(AppSettings.serializer(), next)).apply()
     }
+
+    private companion object { const val REV = 1 }
 }

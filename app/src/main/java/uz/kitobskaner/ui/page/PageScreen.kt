@@ -76,6 +76,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -91,7 +92,10 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import uz.kitobskaner.App
 import uz.kitobskaner.R
 import androidx.compose.ui.res.stringResource
@@ -129,6 +133,9 @@ fun PageScreen(projectId: String, startIndex: Int, onBack: () -> Unit, onEditIma
     index = index.coerceIn(0, p.pages.size - 1)
     val page = p.pages[index]
 
+    val working by remember(projectId) {
+        androidx.work.WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(OcrWorker.workName(projectId)).map { l -> l.any { !it.state.isFinished } }
+    }.collectAsState(initial = false)
     var ocr by remember { mutableStateOf<OcrPage?>(null) }
     var loading by remember { mutableStateOf(true) }
     LaunchedEffect(page.id, ocrRevision, page.ocrDone) {
@@ -171,7 +178,7 @@ fun PageScreen(projectId: String, startIndex: Int, onBack: () -> Unit, onEditIma
                     } else {
                         IconButton(onClick = { onEditImage(page.id) }) { Icon(Icons.Rounded.Crop, stringResource(R.string.edit_page)) }
                         IconButton(onClick = {
-                            scope.launch { repo.rotatePage(projectId, page.id, 90f); OcrWorker.start(context, projectId) }
+                            scope.launch { if (repo.rotatePages(projectId, listOf(page.id), 90) > 0 && App.instance.settings.value.autoOcr) OcrWorker.start(context, projectId) }
                         }) { Icon(Icons.Rounded.RotateRight, stringResource(R.string.rotate)) }
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, null) }
@@ -200,7 +207,7 @@ fun PageScreen(projectId: String, startIndex: Int, onBack: () -> Unit, onEditIma
                                     onClick = {
                                         menu = false
                                         scope.launch {
-                                            if (repo.splitPage(projectId, page.id)) OcrWorker.start(context, projectId)
+                                            if (repo.splitPage(projectId, page.id) && App.instance.settings.value.autoOcr) OcrWorker.start(context, projectId)
                                         }
                                     })
                                 DropdownMenuItem(
@@ -284,11 +291,13 @@ fun PageScreen(projectId: String, startIndex: Int, onBack: () -> Unit, onEditIma
                     shape = RoundedCornerShape(16.dp),
                     supportingText = { Text(stringResource(R.string.markup_hint)) },
                 )
-                tab == 0 -> ZoomableImage(repo.pageFile(projectId, page.id), page.revision)
+                tab == 0 -> ZoomableImage(projectId, page)
                 else -> TextView(
                     ocr = ocr,
                     loading = loading,
                     pageDone = page.ocrDone,
+                    running = working,
+                    onRecognize = { OcrWorker.start(context, projectId) },
                     imagesDir = repo.imagesDir(projectId),
                     onEdit = {
                         ocr?.let { editText = Markup.toMarkup(it.blocks); editing = true }
@@ -319,7 +328,12 @@ private fun copyText(context: Context, text: String) {
 }
 
 @Composable
-private fun ZoomableImage(file: File, revision: Int) {
+private fun ZoomableImage(projectId: String, page: uz.kitobskaner.data.PageInfo) {
+    val file = page.id; val revision = page.revision
+    var image by remember(page.id) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(page.id, revision) {
+        image = withContext(Dispatchers.Default) { try { App.instance.repository.render(projectId, page, 2000) } catch (e: OutOfMemoryError) { null } }
+    }
     var scale by remember(file, revision) { mutableFloatStateOf(1f) }
     var offset by remember(file, revision) { mutableStateOf(Offset.Zero) }
     val state = rememberTransformableState { zoom, pan, _ ->
@@ -338,8 +352,9 @@ private fun ZoomableImage(file: File, revision: Int) {
             .transformable(state),
         contentAlignment = Alignment.Center,
     ) {
-        AsyncImage(
-            model = file,
+        val shown = image
+        if (shown == null) CircularProgressIndicator() else androidx.compose.foundation.Image(
+            shown.asImageBitmap(),
             contentDescription = null,
             contentScale = ContentScale.Fit,
             modifier = Modifier
@@ -354,7 +369,7 @@ private fun ZoomableImage(file: File, revision: Int) {
 }
 
 @Composable
-private fun TextView(ocr: OcrPage?, loading: Boolean, pageDone: Boolean, imagesDir: File, onEdit: () -> Unit) {
+private fun TextView(ocr: OcrPage?, loading: Boolean, pageDone: Boolean, running: Boolean, onRecognize: () -> Unit, imagesDir: File, onEdit: () -> Unit) {
     if (loading) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         return
@@ -367,13 +382,16 @@ private fun TextView(ocr: OcrPage?, loading: Boolean, pageDone: Boolean, imagesD
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            CircularProgressIndicator()
-            Spacer(Modifier.height(16.dp))
+            if (running && !pageDone) { CircularProgressIndicator(); Spacer(Modifier.height(16.dp)) }
             Text(
-                if (pageDone) stringResource(R.string.no_text_found) else stringResource(R.string.not_recognized_yet),
+                stringResource(if (pageDone) R.string.no_text_found else if (running) R.string.recognizing else R.string.not_recognized_yet),
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (!pageDone && !running) {
+                Spacer(Modifier.height(16.dp))
+                androidx.compose.material3.Button(onClick = onRecognize) { Text(stringResource(R.string.act_text)) }
+            }
         }
         return
     }

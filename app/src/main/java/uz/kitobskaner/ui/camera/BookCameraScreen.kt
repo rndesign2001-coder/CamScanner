@@ -3,13 +3,9 @@ package uz.kitobskaner.ui.camera
 import android.Manifest
 import uz.kitobskaner.ui.components.rememberPageSource
 import uz.kitobskaner.image.PageAdjust
-import uz.kitobskaner.image.ImageUtils
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PhotoCamera
@@ -98,6 +94,10 @@ import java.io.File
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
+
+/** Kadrdagi varaq burchaklari (tik holatda, 0..1) va kadrning eni/bo'yi nisbati. */
+private class LiveQuad(val q: FloatArray, val aspect: Float)
 
 /**
  * Kamera kadrlarini tahlil qilib, "avtokadr" qarorini qabul qiladi.
@@ -107,7 +107,32 @@ import kotlin.math.max
  * - Varaq o'girilishi: suratdan keyin katta harakat bo'lmaguncha yangi kadr olinmaydi —
  *   shu tufayli bir sahifa ikki marta tushmaydi, varaqlaganingiz sari o'zi davom etadi.
  */
-private class AutoShot(private val onProgress: (Float) -> Unit, private val onFire: () -> Unit) : ImageAnalysis.Analyzer {
+private class AutoShot(private val onProgress: (Float) -> Unit, private val onQuad: (LiveQuad?) -> Unit, private val onFire: () -> Unit) : ImageAnalysis.Analyzer {
+    /** Hujjat rejimi: varaq chegarasi jonli ko'rsatiladi, avtokadr faqat varaq topilganda oladi. */
+    @Volatile var document = false
+    private var lastFind = 0L
+    private var misses = 0
+    private var found = false
+
+    /** Yorug'lik kadridan varaqni qidiradi (sekundiga 5–6 marta). */
+    private fun search(image: ImageProxy) {
+        if (!document) { if (found) { found = false; onQuad(null) }; return }
+        val now = System.currentTimeMillis()
+        if (now - lastFind < 170) return
+        val plane = image.planes[0]; val buf = plane.buffer; val rs = plane.rowStride
+        val step = max(1, max(image.width, image.height) / 256)
+        val w = image.width / step; val h = image.height / step
+        val y = FloatArray(w * h) { i -> (buf.get(i / w * step * rs + i % w * step).toInt() and 0xFF).toFloat() }
+        val r = uz.kitobskaner.image.DocDetect.find(uz.kitobskaner.image.DocDetect.Planes(w, h, arrayOf(y)), refine = false)
+        lastFind = System.currentTimeMillis()
+        if (r != null) {
+            misses = 0; found = true
+            val turned = image.imageInfo.rotationDegrees
+            val side = turned % 180 != 0
+            onQuad(LiveQuad(PageAdjust.rotateQuad(r.quad, turned), if (side) h.toFloat() / w else w.toFloat() / h))
+        } else if (++misses >= 3 && found) { found = false; onQuad(null) }
+    }
+
     @Volatile var enabled = true
     @Volatile var busy = false
     private var prev: FloatArray? = null
@@ -127,6 +152,7 @@ private class AutoShot(private val onProgress: (Float) -> Unit, private val onFi
 
     override fun analyze(image: ImageProxy) {
         try {
+            search(image)
             val plane = image.planes[0]
             val buf = plane.buffer
             val rs = plane.rowStride
@@ -182,7 +208,7 @@ private class AutoShot(private val onProgress: (Float) -> Unit, private val onFi
             if (motion < 2.2f) still++ else still = 0
             val need = 9
             onProgress((still.toFloat() / need).coerceAtMost(1f))
-            if (enabled && !busy && still >= need && sharp >= bestSharp * 0.72f && mean > 35f) {
+            if (enabled && !busy && (!document || found) && still >= need && sharp >= bestSharp * 0.72f && mean > 35f) {
                 busy = true
                 onFire()
             }
@@ -197,7 +223,7 @@ fun BookCameraScreen(projectId: String?, onBack: () -> Unit, onDone: (String) ->
     // "doc" — bir varaqli hujjat (avtomatik kesish), "book" — kitob (avtokadr, yoyilma)
     var mode by rememberSaveable { mutableStateOf(startMode) }
     var crop by rememberSaveable { mutableStateOf(App.instance.settings.value.autoCrop) }
-    var pending by remember { mutableIntStateOf(0) }
+    var live by remember { mutableStateOf<LiveQuad?>(null) }
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
     val app = App.instance
@@ -216,6 +242,7 @@ fun BookCameraScreen(projectId: String?, onBack: () -> Unit, onDone: (String) ->
     var progress by remember { mutableFloatStateOf(0f) }
     var flashAnim by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var step by remember { mutableStateOf(0 to 0) }
     val settings by app.settings.collectAsState()
     val spread = mode == "book" && settings.scanMode == ScanMode.SPREAD
     val ring by animateFloatAsState(progress, label = "ring")
@@ -238,10 +265,7 @@ fun BookCameraScreen(projectId: String?, onBack: () -> Unit, onDone: (String) ->
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                     flashAnim = false
-                    if (mode == "doc" && crop) {
-                        pending++
-                        scope.launch { cropFile(context, f); shots += Uri.fromFile(f); pending-- }
-                    } else shots += Uri.fromFile(f)
+                    shots += Uri.fromFile(f) // asl surat; kesish loyihaga qo'shilganda, qaytarsa bo'ladigan qilib bajariladi
                     analyzer.shotTaken()
                     analyzer.busy = false
                 }
@@ -254,22 +278,22 @@ fun BookCameraScreen(projectId: String?, onBack: () -> Unit, onDone: (String) ->
         )
     }
     analyzer = remember {
-        AutoShot(onProgress = { progress = it }, onFire = { ContextCompat.getMainExecutor(context).execute { takePhoto() } })
+        AutoShot(onProgress = { progress = it }, onQuad = { live = it }, onFire = { ContextCompat.getMainExecutor(context).execute { takePhoto() } })
     }
     LaunchedEffect(auto) { analyzer.enabled = auto }
+    LaunchedEffect(mode, crop) { analyzer.document = mode == "doc" && crop; if (mode != "doc" || !crop) live = null }
     DisposableEffect(Unit) { onDispose { executor.shutdown(); sound.release() } }
 
     val defaultTitle = stringResource(if (mode == "doc") R.string.default_scan_title else R.string.default_book_title)
     val errImages = stringResource(R.string.err_images)
     fun finish() {
-        if (shots.isEmpty() && pending == 0) return
+        if (shots.isEmpty()) return
         saving = true
         scope.launch {
-            while (pending > 0) kotlinx.coroutines.delay(100)
             val id = if (projectId == null) {
-                app.repository.createProject(shots.toList(), spread, defaultTitle)?.id
+                app.repository.createProject(shots.toList(), spread, defaultTitle, if (mode == "doc") crop else app.settings.value.autoCrop) { d, t -> step = d to t }?.id
             } else {
-                if (app.repository.addPages(projectId, shots.toList(), spread) > 0) projectId else null
+                if (app.repository.addPages(projectId, shots.toList(), spread, if (mode == "doc") crop else app.settings.value.autoCrop) { d, t -> step = d to t } > 0) projectId else null
             }
             saving = false
             if (id != null) {
@@ -314,8 +338,21 @@ fun BookCameraScreen(projectId: String?, onBack: () -> Unit, onDone: (String) ->
             modifier = Modifier.fillMaxSize(),
         )
 
+        // topilgan varaq chegarasi: ko'rish oynasi FIT_CENTER, kadr nisbati esa ma'lum
+        live?.let { lq ->
+            Canvas(Modifier.fillMaxSize()) {
+                val fw = min(size.width, size.height * lq.aspect); val fh = fw / lq.aspect
+                val ox = (size.width - fw) / 2; val oy = (size.height - fh) / 2
+                val path = androidx.compose.ui.graphics.Path()
+                for (i in 0 until 4) { val x = ox + lq.q[2 * i] * fw; val y = oy + lq.q[2 * i + 1] * fh; if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
+                path.close()
+                drawPath(path, GREEN.copy(alpha = .18f))
+                drawPath(path, GREEN, style = Stroke(3.dp.toPx(), join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            }
+        }
+
         // ramka: yashil burchaklar (2 betli rejimda o'rtada bo'g'in chizig'i)
-        Canvas(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 26.dp, end = 26.dp, top = 78.dp, bottom = 268.dp)) {
+        if (live == null) Canvas(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 26.dp, end = 26.dp, top = 78.dp, bottom = 268.dp)) {
             val l = 34.dp.toPx(); val r = 14.dp.toPx(); val st = Stroke(4.dp.toPx(), cap = StrokeCap.Round)
             for (sx in 0..1) for (sy in 0..1) {
                 val x = size.width * sx; val y = size.height * sy
@@ -353,7 +390,10 @@ fun BookCameraScreen(projectId: String?, onBack: () -> Unit, onDone: (String) ->
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (mode == "doc") GlassPill(stringResource(if (crop) R.string.crop_on else R.string.crop_off), crop) { crop = !crop }
+                if (mode == "doc") {
+                    GlassPill(stringResource(if (crop) R.string.crop_on else R.string.crop_off), crop) { crop = !crop }
+                    GlassPill(stringResource(if (auto) R.string.cam_auto_on else R.string.cam_auto_off), auto) { auto = !auto }
+                }
                 else {
                     GlassPill(stringResource(if (auto) R.string.cam_auto_on else R.string.cam_auto_off), auto) { auto = !auto }
                     GlassPill(stringResource(if (spread) R.string.mode_spread else R.string.mode_single), false) {
@@ -363,7 +403,7 @@ fun BookCameraScreen(projectId: String?, onBack: () -> Unit, onDone: (String) ->
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                stringResource(if (mode == "doc") R.string.cam_hint_doc else if (auto) R.string.cam_hint_auto else R.string.cam_hint_manual),
+                stringResource(if (mode == "doc") (if (live != null) R.string.doc_found else R.string.cam_hint_doc) else if (auto) R.string.cam_hint_auto else R.string.cam_hint_manual),
                 color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 24.dp),
             )
@@ -390,14 +430,14 @@ fun BookCameraScreen(projectId: String?, onBack: () -> Unit, onDone: (String) ->
                 // oxirgi surat; bosilsa — saqlash va davom etish
                 Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) {
                     val done = stringResource(R.string.done)
-                    if (shots.isNotEmpty() || pending > 0) Box(
+                    if (shots.isNotEmpty()) Box(
                         Modifier.size(58.dp).clip(RoundedCornerShape(16.dp)).background(GREEN).clickable { finish() }.border(2.dp, GREEN, RoundedCornerShape(16.dp)).semantics { contentDescription = done },
                         contentAlignment = Alignment.Center,
                     ) {
                         shots.lastOrNull()?.let { coil.compose.AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop, alpha = .55f) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(20.dp))
-                            Text("${shots.size + pending}", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("${shots.size}", color = Color.White, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -414,7 +454,7 @@ fun BookCameraScreen(projectId: String?, onBack: () -> Unit, onDone: (String) ->
             }
         }
     }
-    if (saving) ProgressDialog(stringResource(R.string.preparing_pages), null)
+    if (saving) ProgressDialog(stringResource(R.string.preparing_pages), if (step.second > 0) step.first.toFloat() / step.second else null, if (step.second > 0) "${step.first} / ${step.second}" else null)
 }
 
 private val GREEN = Color(0xFF17C98B)
@@ -425,21 +465,6 @@ private fun ModeChip(text: Int, on: Boolean, onClick: () -> Unit) {
         stringResource(text), color = Color.White, style = MaterialTheme.typography.labelLarge,
         modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) Color(0xFF0BA574) else Color.Transparent).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 9.dp),
     )
-}
-
-/** Varaq chetlari ishonchli topilsa, rasmni shu bo'yicha kesib to'g'rilaydi; aks holda fayl o'zgarmaydi. */
-private suspend fun cropFile(context: android.content.Context, f: File) = withContext(Dispatchers.Default) {
-    try {
-        val src = ImageUtils.decodeUri(context, Uri.fromFile(f), 3600) ?: return@withContext
-        val q = PageAdjust.document(src) ?: return@withContext
-        val out = PageAdjust.warp(src, q)
-        val tmp = File(f.path + ".tmp")
-        ImageUtils.saveJpeg(out, tmp)
-        tmp.renameTo(f)
-    } catch (_: Throwable) {
-        // xotira yetmasa ham asl surat saqlanib qoladi
-    }
-    Unit
 }
 
 @Composable
