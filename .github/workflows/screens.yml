@@ -45,6 +45,7 @@ jobs:
         if: always()
         run: |
           cd app/build/shots
+          cat *.txt || true
           for f in *.jpg; do
             echo "SHOT-BEGIN ${f%.jpg}"; base64 -w 4000 "$f"; echo "SHOT-END"
           done

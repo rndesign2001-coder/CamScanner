@@ -44,6 +44,13 @@ class ScreensTest {
     val rule = createEmptyComposeRule()
     private lateinit var scenario: ActivityScenario<MainActivity>
 
+    /** Haqiqiy ilovada buni androidx.startup bajaradi; Robolectric'da qo'lda (emulyator sinovi haqiqiysini tekshiradi). */
+    @org.junit.Before
+    fun workManager() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        if (!androidx.work.WorkManager.isInitialized()) androidx.work.WorkManager.initialize(app, androidx.work.Configuration.Builder().build())
+    }
+
     private fun shot(name: String) {
         rule.waitForIdle()
         scenario.onActivity { a ->
@@ -256,7 +263,7 @@ class ScreensTest {
         org.junit.Assert.assertEquals(50, p.pages.size)
         kotlinx.coroutines.runBlocking { repo.setFilter(p.id, p.pages.map { it.id }, uz.kitobskaner.data.ImageFilter.BW) }
         val t2 = System.currentTimeMillis()
-        println("ELLIK qo'shish ${t1 - t0} ms, filtr ${t2 - t1} ms")
+        File("build/shots").mkdirs(); File("build/shots/ellik.txt").writeText("ELLIK qo'shish ${t1 - t0} ms, filtr ${t2 - t1} ms\n")
         val n = repo.get(p.id)!!.pages
         org.junit.Assert.assertEquals(p.pages.map { it.id }, n.map { it.id })
         assertTrue(n.all { it.filter == uz.kitobskaner.data.ImageFilter.BW && it.quad != null })
