@@ -14,7 +14,7 @@ Ularni egasi beradi:
 
 | Fayl | Nima uchun |
 |---|---|
-| `QulayOfis-play-1.1.4.aab` | Yuklanadigan imzolangan paket |
+| `QulayOfis-play-1.1.5.aab` | Yuklanadigan imzolangan paket |
 | `QulayOfis-dokon.zip` | `icon-512.png`, `feature-*.png`, `screenshots/` |
 
 `QulayOfis-MAXFIY-kalit.zip` bu ish uchun **kerak emas**. Egasidan uni ham, parolni ham so‘ramang.
@@ -53,10 +53,10 @@ Ularni egasi beradi:
 | Ko‘rsatkich | Qiymat |
 |---|---|
 | Paket nomi | `uz.qulayofis` |
-| Versiya | 1.1.4 (kod 104) |
+| Versiya | 1.1.5 (kod 105) |
 | Eng past Android | 7.0 (API 24) |
 | Maqsad Android | 16 (API 36) |
-| AAB SHA-256 | `c5d2ea2e05f5dcec468ab0606927b4604c30e5111b93f6a4c51de3cb4d6fe6ee` |
+| AAB SHA-256 | `41afb5cf98e09e75e6d4d743be7a9360f4e8f64f4b5a8871f4a96cbac0dadc48` |
 | Yuklash kaliti SHA-256 | `3B:AF:5D:79:E7:0C:95:6E:63:97:02:D3:2C:57:D1:BC:22:15:A8:1C:E0:AA:AA:37:EE:FA:D2:AE:DA:3A:FE:BC` |
 
 Play Console boshqa versiya yoki paketni ko‘rsatsa, to‘xtang va egasiga ayting.
@@ -298,13 +298,19 @@ A signature taken from a photo is an image. It does not replace a certified digi
 
 ```
 <uz>
-Birinchi sinov versiyasi: skaner, matnni aniqlash, Word, Excel, PowerPoint va PDF bilan ishlash, imzo va suv belgisi.
+• Skaner yangilandi: varaq chetlari aniqroq kesiladi, filtr hamma sahifaga birdan qo‘llanadi
+• Skan endi darhol PDF bo‘ladi, matn olish — xohishga ko‘ra
+• Excel, Word, PowerPoint va PDF ni ikki barmoq bilan uzoqlashtirish
 </uz>
 <ru-RU>
-Первая тестовая версия: сканер, распознавание текста, работа с Word, Excel, PowerPoint и PDF, подпись и водяной знак.
+• Новый сканер: точнее обрезка краёв, фильтр сразу для всех страниц
+• Скан сразу сохраняется в PDF, распознавание текста — по желанию
+• Уменьшение масштаба двумя пальцами в Excel, Word, PowerPoint и PDF
 </ru-RU>
 <en-US>
-First test version: scanner, text recognition, Word, Excel, PowerPoint and PDF tools, signature and watermark.
+• New scanner: more accurate edge cropping, filters for all pages at once
+• Scans go straight to PDF, text recognition is optional
+• Pinch to zoom out in Excel, Word, PowerPoint and PDF
 </en-US>
 ```
 
@@ -320,7 +326,10 @@ QulayOfis telefondagi hujjatlarni skanerlaydi, ochadi, tahrirlaydi va imzolaydi.
 
 - Bir betli va ikki betli (yoyilma) rejim, kitob uchun avtokadr
 - Varaq chetlarini avtomatik topish, burchaklarni qo‘lda to‘g‘rilash
-- Filtrlar: asl, yorqin, kulrang, oq-qora; yorqinlik va kontrast
+- Filtrlar: asl rasm, rangli skan, kulrang, oq-qora — bitta, tanlangan yoki hamma sahifaga birdan; yorqinlik va kontrast
+- Asl surat saqlanadi: kesish va filtrni istalgan payt bekor qilish mumkin
+- Teskari olingan sahifani matniga qarab to‘g‘rilash
+- Standart natija — oddiy skan PDF; matn olish faqat foydalanuvchi tanlaganda
 - Guvohnomaning ikki tomonini bitta A4 varaqqa joylash
 - QR-kodni o‘qish va yaratish
 - Galereyadan rasm olish
