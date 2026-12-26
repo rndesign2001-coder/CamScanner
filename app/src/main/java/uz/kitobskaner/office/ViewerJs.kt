@@ -12,7 +12,7 @@ package uz.kitobskaner.office
  */
 const val VIEWER_JS = """
 var QV=(function(){
-var B=document.body,K=B.getAttribute('data-kind')||'',S={view:'desktop',editing:false,snap:false},PG=null,SEC=[],PX=4/3,fzk=1,nb=0;
+var B=document.body,K=B.getAttribute('data-kind')||'',S={view:'desktop',editing:false,snap:false},PG=null,SEC=[],PX=4/3,fzk=1,nb=0,Z=1,XZ=1;
 function each(l,f){for(var i=0;i<l.length;i++)f(l[i],i)}
 function R(){return document.getElementById('doc')}
 function deco(e){var c=e.classList;return c.contains('pgno')||c.contains('hf')||c.contains('fnt')}
@@ -138,11 +138,11 @@ function reflow(){if(K!='docx'||S.view=='mobile'||!PG)return;var s=getSelection(
 function cw(){return document.documentElement.clientWidth}
 function fit(){if(K=='xlsx'){sizeSheet();each(document.querySelectorAll('.a4'),fitA4);return}if(K!='docx')return;var r=R(),w=document.getElementById('docwrap');if(!r||!PG)return;
  if(S.view=='mobile'){r.style.transform='';r.style.width='';r.style.marginLeft='';w.style.height='';return}
- var W=0;each(SEC,function(s){W=Math.max(W,s.w)});W=W*PX+24;var k=Math.min(1,cw()/W);r.style.width=W+'px';r.style.transformOrigin='0 0';r.style.transform='scale('+k+')';r.style.marginLeft=Math.max(0,(cw()-W*k)/2)+'px';w.style.height=Math.ceil(r.offsetHeight*k)+'px'}
+ var W=0;each(SEC,function(s){W=Math.max(W,s.w)});W=W*PX+24;var k=Math.min(1,cw()/W)*Z;r.style.width=W+'px';r.style.transformOrigin='0 0';r.style.transform='scale('+k+')';r.style.marginLeft=Math.max(0,(cw()-W*k)/2)+'px';w.style.height=Math.ceil(r.offsetHeight*k)+'px'}
 /* --- Excel: varaq o'lchami, muzlatilgan qatorlar, rasmlar, A4 betlar --- */
 function curSh(){var s=document.querySelectorAll('.sheet');for(var i=0;i<s.length;i++)if(s[i].style.display!='none')return i;return 0}
 function shs(){return document.querySelectorAll('.sheet')}
-function sizeSheet(){var h=document.querySelector('.xhead'),hh=h?h.offsetHeight:0;each(shs(),function(s){s.style.height=S.view=='desktop'?Math.max(120,document.documentElement.clientHeight-hh)+'px':'auto'})}
+function sizeSheet(){var h=document.querySelector('.xhead'),hh=h?h.offsetHeight:0;each(shs(),function(s){var d=S.view=='desktop';s.style.zoom=d&&XZ!=1?XZ:'';s.style.height=d?Math.max(120,document.documentElement.clientHeight-hh)/XZ+'px':'auto'})}
 function decorate(i){var sh=shs()[i];if(!sh||sh._dec||S.view!='desktop')return;var t=sh.querySelector('table.x');if(!t||!t.offsetWidth)return;sh._dec=1;
  var fr=(t.getAttribute('data-fr')||'0,0').split(','),fy=Math.min(+fr[0],30),fx=Math.min(+fr[1],12),y=t.rows[0].offsetHeight,r,c;
  if(fy||fx){for(r=1;r<=fy&&r<t.rows.length;r++){var cs=t.rows[r].cells,h=t.rows[r].offsetHeight;each(cs,function(td){td.classList.add('fz');td.style.top=y+'px';if(!td.style.backgroundColor)td.classList.add('fzb')});y+=h}
@@ -192,7 +192,7 @@ function a4(i){var sh=shs()[i];if(!sh)return;var old=sh.querySelector('.a4w');if
    var px=sum(cwid,0,cr[0]-1),py=sum(rh,0,rr[0]-1);if(x+w<=px||x>px+sum(cwid,cr[0],cr[1])||y+h<=py||y>py+sum(rh,rr[0],rr[1]))return;var d=document.createElement('div');d.className='dw';d.style.cssText='display:block!important;left:'+(x-px)+'px;top:'+(y-py+hOff)+'px;width:'+Math.max(8,w)+'px;height:'+Math.max(8,h)+'px';d.innerHTML=z[0].innerHTML;sc.appendChild(d)});
   inn.appendChild(sc);pg.appendChild(inn);var h1=hf(t.getAttribute('data-ph'),true,pn),f1=hf(t.getAttribute('data-pf'),false,pn);if(h1)pg.appendChild(h1);if(f1)pg.appendChild(f1);box.appendChild(pg)}
  box._n=pn;box._paper=[W/PX,H/PX];sh.appendChild(wrap);fitA4(box)}
-function fitA4(b){if(!b||!b._w)return;var k=Math.min(1,cw()/b._w);b.style.transform='scale('+k+')';b.style.marginLeft=Math.max(0,(cw()-b._w*k)/2)+'px';b.parentNode.style.height=Math.ceil(b.offsetHeight*k)+'px'}
+function fitA4(b){if(!b||!b._w)return;var k=Math.min(1,cw()/b._w)*Z;b.style.transform='scale('+k+')';b.style.marginLeft=Math.max(0,(cw()-b._w*k)/2)+'px';b.parentNode.style.height=Math.ceil(b.offsetHeight*k)+'px'}
 function sheet(i){if(K!='xlsx')return;sizeSheet();if(S.view=='a4'){var s=shs()[i];if(s&&!s.querySelector('.a4w'))a4(i);else if(s)fitA4(s.querySelector('.a4'));scrollTo(0,0)}else decorate(i)}
 /* --- mobil: slayd konspekti va jadval kartalari --- */
 function esc(t){return t.replace(/&/g,'&amp;').replace(/</g,'&lt;')}
@@ -237,7 +237,7 @@ function fitw(on){S.fitw=on;if(S.view=='a4')setView('a4')}
 function pn(n){var e=document.querySelector('[data-pn="'+n+'"]');if(e)scrollTo(0,n<2?0:e.getBoundingClientRect().top+scrollY-6)}
 function curpn(){var l=document.querySelectorAll('[data-pn]'),r=1;for(var i=0;i<l.length;i++){if(l[i].getBoundingClientRect().top<innerHeight*.4)r=+l[i].getAttribute('data-pn');else break}return r}
 /* Chop etish / PDF: ekrandagi qog'oz betlar aynan shu o'lchamda chiqadi. Qog'oz o'lchamini (pt) qaytaradi. */
-function prep(){theme('');mark(-1);B.classList.add('prep');var w=595,h=842;if(K=='docx'){if(S.view!='desktop')setView('desktop');R().style.transform='none';R().style.width='auto';w=SEC[0].w;h=SEC[0].h;
+function prep(){zoomTo(1);theme('');mark(-1);B.classList.add('prep');var w=595,h=842;if(K=='docx'){if(S.view!='desktop')setView('desktop');R().style.transform='none';R().style.width='auto';w=SEC[0].w;h=SEC[0].h;
   each(pagesOf(),function(p){var s=SEC[p._si||0];if(p.offsetHeight<=s.h*PX+12){p.style.height=(s.h*PX-1)+'px';p.style.minHeight='0';p.style.overflow='hidden'}if(s.w>w+2)p.style.zoom=w/s.w})}
  else if(K=='xlsx'){S.view='a4';B.classList.remove('mobile');each(shs(),function(s,i){var e=0;a4(i)});B.classList.add('a4');each(shs(),function(s){s.style.display='block'});var b=document.querySelector('.a4w .a4');if(b&&b._paper){w=b._paper[0];h=b._paper[1]}
   each(document.querySelectorAll('.a4w .a4'),function(b){b.style.transform='none';b.style.width='auto';each(b.children,function(p){p.style.height=(b._paper[1]*PX-1)+'px';if(b._paper[0]>w+2)p.style.zoom=w/b._paper[0]})})}
@@ -261,8 +261,36 @@ var ready=false;function init(){if(ready)return;ready=true;if(K=='docx'){try{PG=
  if(document.fonts&&document.fonts.status=='loading')document.fonts.ready.then(function(){if(K=='docx'){if(S.editing)reflow();else{var a=at();flow();if(a)to(a,true)}}else if(K=='pptx'&&window.fit)window.fit()})}
 document.addEventListener('click',function(e){if(S.editing)return;var a=e.target.closest&&e.target.closest('a');if(!a)return;var h=a.getAttribute('data-a')||'',t=null;if(h)t=document.querySelector('[data-bm~="'+h.replace(/["\\]/g,'')+'"]');else{var u=a.getAttribute('href')||'';if(u.indexOf('#')>=0&&!/^[a-z]+:/i.test(u)){var id=decodeURIComponent(u.split('#')[1]||'');t=id&&document.getElementById(id)}else return}
  e.preventDefault();if(t)scrollTo(0,t.getBoundingClientRect().top+scrollY-20)});
+/* --- chimdib kattalashtirish va UZOQLASHTIRISH ---
+ WebView sahifani 100% dan kichraytirmaydi. Excel jadvalida masshtab to'liq shu yerda (yorliq va formula satri joyida qoladi),
+ qolgan hujjatlarda 100% dan kichigi shu yerda, kattasi — WebView'ning o'zida. */
+var hud=null,ht=0;function say100(k){if(!hud){hud=document.createElement('div');hud.className='zhud';hud.style.cssText='position:fixed;left:50%;top:40%;transform:translateX(-50%);z-index:99;padding:8px 16px;border-radius:18px;background:rgba(20,24,32,.78);color:#fff;font:600 16px sans-serif;pointer-events:none';B.appendChild(hud)}
+ hud.textContent=Math.round(k*100)+'%';hud.style.display='block';clearTimeout(ht);ht=setTimeout(function(){hud.style.display='none'},900)}
+function xgrid(){return K=='xlsx'&&S.view=='desktop'}
+function ztext(){return S.view=='mobile'&&K!='pdf'}
+function zget(){return xgrid()?XZ:ztext()?fzk:Z}
+function zmin(){if(!xgrid())return ztext()?.5:.3;var s=shs()[curSh()],t=s&&s.querySelector('table.x');return Math.max(.12,Math.min(.3,t&&t.offsetWidth?cw()/t.offsetWidth:.3))}
+function zoomTo(k,cx,cy){var o=zget();if(cx===undefined){cx=0;cy=0}
+ if(xgrid()){k=Math.max(zmin(),Math.min(4,k));if(Math.abs(k-1)<.04)k=1;var s=shs()[curSh()],h=document.querySelector('.xhead'),y=cy-(h?h.offsetHeight:0),X=s.scrollLeft+cx/o,Y=s.scrollTop+y/o,t=s.querySelector('table.x'),w0=t?t.offsetWidth:1,h0=t?t.offsetHeight:1;XZ=k;sizeSheet();/* chiziqlar 1px dan ingichkalashmaydi — jadval bo'yi aniq mutanosib emas, ulushi bo'yicha topiladi */if(t&&w0&&h0){X*=t.offsetWidth/w0;Y*=t.offsetHeight/h0}s.scrollLeft=X-cx/k;s.scrollTop=Y-y/k;return k}
+ k=Math.max(zmin(),Math.min(1,k));if(k>.96)k=1;if(k==o)return k;if(ztext()){fz(k);return k}
+ var y0=scrollY+cy;Z=k;if(K=='pptx'){each(document.querySelectorAll('.slide-wrap'),function(w){w.style.width=k==1?'':96*k+'%'});if(window.fit)window.fit()}else fit();scrollTo(scrollX,y0*k/o-cy);return k}
+(function(){var g=null;
+ function two(e){var a=e.touches[0],b=e.touches[1];return{d:Math.max(1,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)),x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2}}
+ function can(){return K=='docx'||K=='pptx'||K=='xlsx'}
+ document.addEventListener('touchstart',function(e){if(g&&g.on)return;g=null;if(e.touches.length!=2||!can()||B.classList.contains('show'))return;var t=two(e);g={d:t.d,x:t.x,y:t.y,z:zget(),on:xgrid(),k:zget()};if(g.on)e.preventDefault()},{passive:false,capture:true});
+ document.addEventListener('touchmove',function(e){if(!g||e.touches.length!=2)return;var t=two(e),q=t.d/g.d;
+  if(!g.on){var v=window.visualViewport?window.visualViewport.scale:1;if(v<1.02&&(g.z<1||q<1))g.on=true;else{if(q>1)g=null;return}}
+  if(e.cancelable)e.preventDefault();e.stopPropagation();
+  if(xgrid()){g.k=Math.max(zmin(),Math.min(4,g.z*q));var s=shs()[curSh()],h=document.querySelector('.xhead'),hh=h?h.offsetHeight:0,f=g.k/g.z;document.documentElement.style.overflow='hidden';
+   s.style.transformOrigin='0 0';s.style.transform='translate('+(t.x-g.x*f)/g.z+'px,'+(t.y-hh-(g.y-hh)*f)/g.z+'px) scale('+f+')';g.cx=t.x;g.cy=t.y}
+  else if(!ztext())g.k=zoomTo(g.z*q,t.x,t.y);else g.k=Math.max(.5,Math.min(1,g.z*q));
+  say100(g.k)},{passive:false,capture:true});
+ function end(e){if(!g||!g.on){if(!e.touches.length)g=null;return}if(e.touches.length>1)return;var q=g;g=null;
+  if(xgrid()){var s=shs()[curSh()];s.style.transform='';document.documentElement.style.overflow='';if(q.cx!==undefined){say100(zoomTo(q.k,q.x,q.y));s.scrollLeft+=(q.x-q.cx)/XZ;s.scrollTop+=(q.y-q.cy)/XZ}}
+  else if(ztext())say100(zoomTo(q.k))}
+ document.addEventListener('touchend',end,{passive:true,capture:true});document.addEventListener('touchcancel',end,{passive:true,capture:true})})();
 var rz=null,lw=0;window.addEventListener('resize',function(){fit();if(K=='pptx'&&window.fit)window.fit()});
 if(document.readyState=='complete')init();else window.addEventListener('load',init);
-return{init:init,S:S,flow:flow,reflow:reflow,fit:fit,deco:deco,setView:setView,sheet:sheet,at:at,to:to,pos:pos,go:go,toc:toc,say:say,mark:mark,theme:theme,fz:fz,fitw:fitw,prep:prep,pn:pn,curpn:curpn,unprep:unprep,mkPage:mkPage}
+return{init:init,S:S,flow:flow,reflow:reflow,fit:fit,deco:deco,setView:setView,sheet:sheet,at:at,to:to,pos:pos,go:go,toc:toc,say:say,mark:mark,theme:theme,fz:fz,fitw:fitw,zoomTo:zoomTo,prep:prep,pn:pn,curpn:curpn,unprep:unprep,mkPage:mkPage}
 })();
 """

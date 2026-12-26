@@ -224,7 +224,7 @@ body.th-dark.mobile .page *:not(svg):not(svg *):not(mark){color:inherit!importan
 body.th-dark:not(.mobile) .page img,body.th-dark .xpg img,body.th-dark:not(.mobile) .page svg{filter:invert(1) hue-rotate(180deg)}
 .say{background-color:rgba(255,196,0,.38)!important;border-radius:4px}
 a[data-a],a[href]{color:#1E5BD8;text-decoration:none}.toc-x{display:none}
-@media print{html,body{background:#fff!important}.tabs,.bar,.pgno,#fbar,.xhead,.cards{display:none!important}
+@media print{html,body{background:#fff!important}.zhud,.tabs,.bar,.pgno,#fbar,.xhead,.cards{display:none!important}
 #docwrap,.a4w{height:auto!important;overflow:visible!important}#doc,.a4{transform:none!important;margin:0!important;padding:0!important}
 .page,.xpg{box-shadow:none!important;margin:0!important;break-after:page;page-break-after:always;overflow:hidden}
 body.prep .page{overflow:visible}
@@ -1474,7 +1474,7 @@ td.crng{background-color:rgba(29,111,66,.14)!important}
 .tabs{position:relative;z-index:5;display:flex;gap:6px;overflow-x:auto;padding:8px;background:#E9EBF0}
 .tabs button{border:1px solid #c9ccd6;background:#fff;border-radius:16px;padding:6px 14px;font-size:14px;white-space:nowrap}
 .tabs button.on{background:#1D6F42;color:#fff;border-color:#1D6F42}
-.sheet{overflow:auto;background:#fff;position:relative}
+.sheet{overflow:auto;background:#fff;position:relative;touch-action:pan-x pan-y}
 .dw{position:absolute;z-index:1;pointer-events:none}.dw img,.dw svg{width:100%!important;height:100%!important;max-width:none;display:block}
 table.x td.fz,table.x th.fz{position:sticky;z-index:4;background-color:#fff}table.x th.fz{background:#F3F4F6;z-index:5}
 table.x{border-collapse:collapse;font-size:11pt;table-layout:fixed}
@@ -1483,6 +1483,7 @@ table.x td.w{white-space:normal}
 body:not(.editing) table.x td.ov,table.xa td.ov{overflow:visible}
 table.x th{background:#F3F4F6;color:#555;font-weight:normal;font-size:12px;border:1px solid #D5D8DE;position:sticky;top:0;z-index:2}
 table.x th.r{position:sticky;left:0;z-index:3;min-width:34px}
+table.x tr:not(:first-child)>th.r{top:auto}table.x tr:first-child>th.r{z-index:9}table.x th.r.fz{z-index:7}table.x td.fz,table.x th{box-shadow:0 0 0 1px #DDE0E6}
 body.mobile table.x,body.mobile .dw,body.a4 .sheet>table.x,body.a4 .sheet>.dw,body.a4 .cards{display:none}
 .a4w{overflow:hidden;display:none}body.a4 .a4w{display:block}
 .a4{padding:12px 12px 2px;box-sizing:border-box;transform-origin:0 0}

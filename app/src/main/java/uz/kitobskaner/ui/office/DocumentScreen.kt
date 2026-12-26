@@ -12,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
@@ -1915,7 +1916,11 @@ private fun PdfViewer(uri: Uri, listState: androidx.compose.foundation.lazy.Lazy
                         if (event.changes.count { it.pressed } >= 2) {
                             val z = event.calculateZoom()
                             val pan = event.calculatePan()
-                            scale = (scale * z).coerceIn(1f, 5f)
+                            val old = scale
+                            scale = (scale * z).coerceIn(.3f, 5f)
+                            // barmoqlar orasidagi joy o'z o'rnida qoladi
+                            val mid = event.calculateCentroid(useCurrent = false).takeIf { it != androidx.compose.ui.geometry.Offset.Unspecified }
+                            if (mid != null && old >= 1f && scale >= 1f) listState.dispatchRawDelta(mid.y / old - mid.y / scale - pan.y / scale)
                             val maxX = size.width * (scale - 1f) / 2f
                             offsetX = if (scale <= 1f) 0f else (offsetX + pan.x).coerceIn(-maxX, maxX)
                             event.changes.forEach { it.consume() }
@@ -1931,10 +1936,13 @@ private fun PdfViewer(uri: Uri, listState: androidx.compose.foundation.lazy.Lazy
                     } while (event.changes.any { it.pressed })
                 }
             }
-            .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offsetX },
+            // 100% dan katta — butun ro'yxat kattalashadi; kichik — sahifalar kichrayib, ekranga bir nechtasi sig'adi
+            .graphicsLayer { val s = maxOf(1f, scale); scaleX = s; scaleY = s; translationX = offsetX; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(.5f, 0f) },
         state = listState,
-        contentPadding = PaddingValues(16.dp),
+        // kattalashganda oxirgi sahifaning tubi ham ko'rinadigan joygacha surilsin
+        contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 16.dp + if (scale > 1f) androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * (1f - 1f / scale) else 0.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         items(count) { i ->
             var bmp by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -1946,7 +1954,7 @@ private fun PdfViewer(uri: Uri, listState: androidx.compose.foundation.lazy.Lazy
             }
             Box(
                 Modifier
-                    .fillMaxWidth()
+                    .fillMaxWidth(scale.coerceAtMost(1f))
                     .aspectRatio(aspect)
                     .background(Color.White)
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant),

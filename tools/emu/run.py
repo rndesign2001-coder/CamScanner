@@ -114,6 +114,8 @@ def view(name): return sh(f"am start -W -a android.intent.action.VIEW -d {uri(na
 
 def crash():
     o = adb("logcat", "-d", "-b", "crash")
+    a = [l for l in adb("logcat", "-d", "-s", "ActivityManager:E").splitlines() if "ANR in " + PKG in l]
+    if a: return PKG + " ANR " + a[0]
     return o if PKG in o else ""
 
 
@@ -163,6 +165,43 @@ def s_ocr():
     wait("Text ready", 5); wait("Auto: English", 5)
 
 
+def pinch(d0, d1, cx=540, cy=1300, n=14):
+    """Haqiqiy ikki barmoqli ishora: yadro darajasidagi hodisalar (adb root kerak)."""
+    dev = None
+    for b in sh("getevent -lp").split("add device"):
+        if "ABS_MT_SLOT" in b and "ABS_MT_POSITION_X" in b and "multi_touch_1" in b.replace(" ", "_") or (dev is None and "ABS_MT_SLOT" in b):
+            dev = re.search(r"/dev/input/event\d+", b)[0]; mx = int(re.search(r"ABS_MT_POSITION_X.*?max (\d+)", b)[1]); my = int(re.search(r"ABS_MT_POSITION_Y.*?max (\d+)", b)[1])
+            if "multi_touch_1" in b.replace(" ", "_"): break
+    X = lambda v: int(v / 1080 * mx); Y = lambda v: int(v / 2400 * my); c = []
+    def ev(t, k, v): c.append(f"sendevent {dev} {t} {k} {v}")
+    for i in range(n + 1):
+        d = d0 + (d1 - d0) * i / n
+        for f, x in ((0, cx - d / 2), (1, cx + d / 2)):
+            ev(3, 47, f)
+            if i == 0: ev(3, 57, 100 + f)
+            ev(3, 53, X(x)); ev(3, 54, Y(cy))
+            if i == 0: ev(3, 58, 512); ev(3, 48, 5)
+        if i == 0: ev(1, 330, 1)
+        ev(0, 0, 0)
+    for f in (0, 1): ev(3, 47, f); ev(3, 57, 4294967295)
+    ev(1, 330, 0); ev(0, 0, 0)
+    sh("; ".join(c)); time.sleep(2)
+
+
+def width(pat):
+    a, _, c, _ = map(int, re.findall(r"\d+", wait(pat, 20)[0]["bounds"])); return c - a
+
+
+def s_zoom():
+    """Chimdib uzoqlashtirish: Excel jadvali ham, Word ham 100% dan kichrayadi, keyin qaytadi."""
+    adb("root"); time.sleep(4); adb("wait-for-device")
+    for name, word in (("b.xlsx", "Emuexcel3"), ("a.docx", "Emuword sarlavha")):
+        view(name); time.sleep(3); w0 = width(word); pinch(900, 350); w1 = width(word); shot("13_" + name[-4:] + "_uzoq"); pinch(300, 900); w2 = width(word); shot("13_" + name[-4:] + "_yaqin")
+        print("EMU masshtab", name, w0, w1, w2)
+        if not (w1 < w0 * .75 and w2 > w1 * 1.4): raise AssertionError(f"{name}: {w0} {w1} {w2}")
+    view("d.pdf"); time.sleep(3); pinch(900, 400); shot("13_pdf_uzoq"); pinch(300, 900); shot("13_pdf_yaqin")
+
+
 def s_photo():
     """Oddiy skan: surat ulashiladi → kesiladi, tik qilinadi → oq-qora → skan PDF (matn olishsiz)."""
     sh(f"am force-stop {PKG}")
@@ -198,7 +237,7 @@ def s_new():
     fresh(); tap("^Excel$|^Sheet$|^Spreadsheet$"); tap("^Create$", last=True); time.sleep(4); wait("^A$|^Home$|^Edit$|Save", 30)
 
 
-make(); print(adb("install", "-r", sys.argv[1], t=240)); sh("settings put secure immersive_mode_confirmations confirmed")
+make(); print(adb("install", "-r", sys.argv[1], t=240)); sh("settings put secure immersive_mode_confirmations confirmed"); sh("settings put global hide_error_dialogs 1")  # Launcher qotgani haqidagi oyna sinovni to'smasin; ilovaning o'z ANR'i jurnaldan topiladi
 for p in ("CAMERA", "POST_NOTIFICATIONS"): sh(f"pm grant {PKG} android.permission.{p}")
 for f in os.listdir("emu_files"): adb("push", "emu_files/" + f, "/sdcard/Download/" + f); sh(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/{f}")
 sh("content call --uri content://media --method scan_volume --arg external_primary"); adb("logcat", "-b", "all", "-c")
@@ -206,7 +245,7 @@ step("01_start", lambda: (fresh(), wait("^Tools$", 60)))
 step("02_word", s_open("a.docx", "Emuword matni")); step("03_excel", s_open("b.xlsx", "Emuexcel3"))
 step("04_ppt", s_open("c.pptx", "Emuslayd")); step("05_pdf", s_open("d.pdf", "1 / 2|d.pdf"))
 step("06_ocr", s_ocr); step("07_parol", s_protect); step("08_pdf_matn", conv("Text", "txt")); step("08b_pdf_word", conv("Word", "docx")); step("08c_pdf_excel", conv("Excel", "xlsx")); step("09_yangi_excel", s_new)
-step("11_word_tahrir", s_edit); step("12_oddiy_skan", s_photo)
+step("11_word_tahrir", s_edit); step("12_oddiy_skan", s_photo); step("13_masshtab", s_zoom)
 step("10_vositalar", lambda: (fresh(), tap("^Tools$"), wait("Compress PDF|Scan")))
 log = adb("logcat", "-d")
 for l in [l for l in log.splitlines() if re.search(r"ClassNotFound|NoSuchMethod|NoSuchField|NoClassDef|UnsatisfiedLink|Serializer for class", l)][:30]: print("EMU LOG", l[:300])
